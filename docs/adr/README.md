@@ -1,0 +1,11 @@
+# Decisões de arquitetura
+
+Formato: contexto, decisão, alternativas consideradas e consequências. Uma decisão substituída não é apagada; recebe o estado `Substituída por NNNN`.
+
+| ADR | Decisão | Estado |
+|---|---|---|
+| [0001](0001-monolito-modular.md) | API como monólito modular | Aceita |
+| [0002](0002-postgresql-jdbc-flyway.md) | PostgreSQL com SQL explícito (JdbcClient) e Flyway | Aceita |
+| [0003](0003-idempotencia-da-compra.md) | Idempotência da compra pela chave única no banco | Aceita |
+| [0004](0004-transactional-outbox.md) | Transactional outbox para o evento de carregamento | Aceita |
+| [0005](0005-entrega-em-processo-antes-do-broker.md) | Entrega em processo antes do broker | Aceita (temporária) |
