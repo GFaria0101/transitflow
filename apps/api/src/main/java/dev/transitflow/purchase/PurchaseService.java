@@ -1,0 +1,93 @@
+package dev.transitflow.purchase;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.Optional;
+import java.util.UUID;
+
+import dev.transitflow.card.Card;
+import dev.transitflow.card.CardRepository;
+import dev.transitflow.card.CardStatus;
+import dev.transitflow.catalog.Product;
+import dev.transitflow.catalog.ProductRepository;
+import dev.transitflow.payment.PaymentRepository;
+import dev.transitflow.shared.ApiException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class PurchaseService {
+
+    private final PurchaseRepository purchases;
+    private final PurchaseQueries queries;
+    private final CardRepository cards;
+    private final ProductRepository products;
+    private final PaymentRepository payments;
+    private final Clock clock;
+
+    PurchaseService(PurchaseRepository purchases, PurchaseQueries queries, CardRepository cards,
+                    ProductRepository products, PaymentRepository payments, Clock clock) {
+        this.purchases = purchases;
+        this.queries = queries;
+        this.cards = cards;
+        this.products = products;
+        this.payments = payments;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public CreateResult create(String idempotencyKey, UUID cardId, String productCode) {
+        String requestHash = requestHash(cardId, productCode);
+
+        Optional<Purchase> existing = purchases.findByIdempotencyKey(idempotencyKey);
+        if (existing.isPresent()) {
+            return replay(existing.get(), requestHash);
+        }
+
+        Card card = cards.findById(cardId).orElseThrow(() -> ApiException.notFound("Cartão", cardId));
+        if (card.status() != CardStatus.ACTIVE) {
+            throw ApiException.unprocessable("CARD_NOT_ACTIVE", "O cartão " + card.number() + " não está ativo");
+        }
+        Product product = products.findByCode(productCode)
+                .filter(Product::active)
+                .orElseThrow(() -> ApiException.notFound("Produto", productCode));
+
+        Instant now = clock.instant();
+        Optional<UUID> inserted = purchases.insertIfAbsent(idempotencyKey, requestHash, cardId, product.id(),
+                product.price(), product.currency(), now);
+
+        if (inserted.isEmpty()) {
+            // Outra requisição com a mesma chave foi confirmada entre a leitura e a inserção.
+            Purchase winner = purchases.findByIdempotencyKey(idempotencyKey).orElseThrow();
+            return replay(winner, requestHash);
+        }
+
+        payments.createPending(inserted.get(), now);
+        return new CreateResult(queries.findById(inserted.get()).orElseThrow(), false);
+    }
+
+    private CreateResult replay(Purchase purchase, String requestHash) {
+        if (!purchase.requestHash().equals(requestHash)) {
+            throw ApiException.unprocessable("IDEMPOTENCY_KEY_REUSED",
+                    "A chave de idempotência já foi usada com outro pedido");
+        }
+        return new CreateResult(queries.findById(purchase.id()).orElseThrow(), true);
+    }
+
+    static String requestHash(UUID cardId, String productCode) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest((cardId + "|" + productCode).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    record CreateResult(PurchaseView purchase, boolean replayed) {
+    }
+}

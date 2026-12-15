@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: transitflow-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/transitflow}
+    username: ${DB_USER:transitflow}
+    password: ${DB_PASSWORD:transitflow}
+  flyway:
+    locations: classpath:db/migration
+  mvc:
+    problemdetails:
+      enabled: true
+
+server:
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+transitflow:
+  outbox:
+    poll-interval: 500ms
+    batch-size: 50
+  loading:
+    max-attempts: 5
+    retry-base-delay: 2s
+    retry-max-delay: 5m
+    retry-poll-interval: 1s
+    retry-batch-size: 20
+  card-system:
+    # Probabilidade de falha temporária simulada no sistema de cartões (0.0 a 1.0)
+    failure-rate: 0.0
+  workers:
+    enabled: true
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+  flyway:
+    locations: classpath:db/migration,classpath:db/dev
