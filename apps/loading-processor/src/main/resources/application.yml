@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: transitflow-loading-processor
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/transitflow}
+    username: ${DB_USER:transitflow}
+    password: ${DB_PASSWORD:transitflow}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:transitflow}
+    password: ${RABBITMQ_PASSWORD:transitflow}
+    listener:
+      simple:
+        prefetch: 10
+        # Falha técnica (exceção inesperada): 3 tentativas em memória e depois a fila de falhas (DLQ).
+        # Falha do sistema de cartões é regra de negócio e não chega aqui (ADR 0007).
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 500ms
+          multiplier: 2
+
+server:
+  port: 8081
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+transitflow:
+  loading:
+    max-attempts: 5
+    retry-base-delay: 2s
+    retry-max-delay: 5m
+    retry-poll-interval: 1s
+    retry-batch-size: 20
+  card-system:
+    # Probabilidade de falha temporária simulada no sistema de cartões (0.0 a 1.0)
+    failure-rate: 0.0
+  workers:
+    enabled: true
