@@ -43,7 +43,7 @@ Detalhadas em [regras-de-negocio.md](regras-de-negocio.md). Em resumo:
 
 - Sem dinheiro real, sem integração com meios de pagamento e sem cartões físicos.
 - Sem autenticação até a fase 6; até lá o ator do suporte é informado num cabeçalho.
-- O evento de carregamento é entregue dentro do próprio processo; o broker entra na fase 5 (ver [ADR 0005](adr/0005-entrega-em-processo-antes-do-broker.md)).
+- O processador de carregamentos compartilha o banco com a API ([ADR 0006](adr/0006-rabbitmq-e-processador-separado.md)).
 
 ## Cenários principais
 

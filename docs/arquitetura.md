@@ -6,11 +6,11 @@ A arquitetura final é construída por etapas. A tabela mostra o que já existe 
 
 | Componente | Responsabilidade | Estado |
 |---|---|---|
-| **API principal** (`apps/api`) | Usuários, cartões, catálogo, compras, callbacks de pagamento, suporte | Implementada |
-| **Processador de carregamentos** | Consumir `LoadingRequested` e carregar o título | Módulo dentro da API (fase 5 separa) |
-| **Simulador de pagamentos** | Confirmar, recusar, atrasar e repetir respostas | Script Python (`scripts/`) |
+| **API principal** (`apps/api`) | Usuários, cartões, catálogo, compras, callbacks de pagamento, suporte, outbox | Implementada |
+| **Processador de carregamentos** (`apps/loading-processor`) | Consumir `LoadingRequested`, carregar o título, novas tentativas | Implementado |
+| **RabbitMQ** | Transportar eventos; fila de falhas (DLQ) | Implementado |
 | **PostgreSQL** | Dados transacionais, outbox e auditoria | Implementado |
-| **Broker de mensagens** | Transportar eventos entre componentes | Fase 5 (RabbitMQ) |
+| **Simulador de pagamentos** | Confirmar, recusar, atrasar e repetir respostas | Script Python (`scripts/demo.py`) |
 | **Keycloak** | Login e perfis | Fase 6 |
 | **Portal web** | Telas do passageiro e do suporte | Fase 7 |
 
@@ -18,12 +18,13 @@ A arquitetura final é construída por etapas. A tabela mostra o que já existe 
 flowchart LR
   P[Passageiro] -->|POST /purchases<br/>Idempotency-Key| API[API principal]
   SIM[Simulador de pagamentos] -->|callback| API
-  API --> DB[(PostgreSQL)]
-  DB -->|outbox_event| RELAY[Relay da outbox]
-  RELAY -->|LoadingRequested| PROC[Processador de carregamentos]
-  PROC -->|carrega título| CS[Sistema de cartões simulado]
-  PROC --> DB
   SUP[Suporte] -->|consulta e reprocessa| API
+  API -->|compra, pagamento,<br/>carregamento, outbox| DB[(PostgreSQL)]
+  API -->|relay da outbox<br/>publisher confirms| MQ{{RabbitMQ<br/>transitflow.events}}
+  MQ -->|loading.requested| PROC[loading-processor]
+  MQ -.->|rejeitadas| DLQ[(loading.requested.dlq)]
+  PROC -->|carrega título| CS[Sistema de cartões simulado]
+  PROC -->|tentativas e<br/>estado final| DB
 ```
 
 ## Fluxo de uma compra
@@ -35,8 +36,8 @@ sequenceDiagram
   participant A as API
   participant D as PostgreSQL
   participant S as Simulador
-  participant R as Relay da outbox
-  participant L as Processador
+  participant Q as RabbitMQ
+  participant L as loading-processor
 
   U->>A: POST /api/v1/purchases (Idempotency-Key)
   A->>D: INSERT purchase ON CONFLICT DO NOTHING + INSERT payment
@@ -44,32 +45,47 @@ sequenceDiagram
   S->>A: POST /api/v1/payment-provider/callbacks (CONFIRMED)
   A->>D: processed_event + payment + purchase PAID + loading + outbox_event (1 transação)
   A-->>S: 200 APPLIED
-  R->>D: SELECT outbox_event ... FOR UPDATE SKIP LOCKED
-  R->>L: LoadingRequested
+  A->>D: relay: SELECT outbox_event ... FOR UPDATE SKIP LOCKED
+  A->>Q: publish LoadingRequested (messageId = eventId)
+  Q-->>A: ack (publisher confirm)
+  A->>D: published_at = now()
+  Q->>L: LoadingRequested
   L->>D: processed_event + lock no loading
   L->>L: chama sistema de cartões
   L->>D: loaded_product + loading COMPLETED + purchase COMPLETED
+  L-->>Q: ack
   U->>A: GET /api/v1/purchases/{id}
   A-->>U: COMPLETED
 ```
 
-## Módulos da API
+## Aplicações e módulos
 
-A API é um monólito modular. Cada pacote em `dev.transitflow` é um módulo; módulos só conversam pelas classes públicas uns dos outros, e não existem tabelas compartilhadas para escrita entre módulos, exceto onde o fluxo exige a mesma transação (confirmação de pagamento → carregamento + outbox).
+A API é um monólito modular. Cada pacote em `dev.transitflow` é um módulo; módulos só conversam pelas classes públicas uns dos outros.
 
-| Pacote | Conteúdo |
+| Pacote (API) | Conteúdo |
 |---|---|
 | `user` | Cadastro mínimo do usuário (até a entrada do Keycloak) |
-| `card` | Cartões virtuais e títulos carregados |
+| `card` | Cartões virtuais e consulta dos títulos carregados |
 | `catalog` | Produtos e preços |
 | `purchase` | Criação idempotente e consulta de compras |
 | `payment` | Callbacks do simulador de pagamentos |
-| `outbox` | Gravação e publicação confiável de eventos |
-| `loading` | Processamento, novas tentativas e reprocessamento |
+| `outbox` | Gravação, relay e publicação no RabbitMQ |
+| `loading` | Criação do carregamento e reprocessamento pelo suporte |
 | `audit` | Registro de ações do suporte |
 | `shared` | Erros HTTP, relógio e utilitários |
 
-Novos serviços só são extraídos quando houver um motivo registrado num ADR. O primeiro candidato é o processador de carregamentos, na fase 5.
+O `loading-processor` (`dev.transitflow.processor`) contém o consumidor, a lógica de tentativa, o agendador de novas tentativas e o cliente do sistema de cartões. Ele foi extraído porque precisa parar, escalar e falhar independentemente da API ([ADR 0006](adr/0006-rabbitmq-e-processador-separado.md)).
+
+## Mensageria
+
+| Recurso | Tipo | Uso |
+|---|---|---|
+| `transitflow.events` | exchange topic | Eventos de domínio; routing key = tipo do evento |
+| `loading.requested` | fila quorum | `LoadingRequested`; dead-letter para a DLX |
+| `transitflow.events.dlx` | exchange direct | Recebe mensagens rejeitadas |
+| `loading.requested.dlq` | fila quorum | Mensagens que falharam tecnicamente, para investigação |
+
+Garantias: publicação confirmada pelo broker, entrega pelo menos uma vez, deduplicação no consumidor por `processed_event` e unicidade de `loaded_product.purchase_id`. A ordem das mensagens não é necessária para a correção: cada carregamento é independente.
 
 ## Modelo de dados
 
@@ -122,7 +138,7 @@ Tabelas de infraestrutura:
 
 As garantias de integridade ficam no banco, não só no código: chaves únicas (`idempotency_key`, `provider_reference`, `loading.purchase_id`, `loaded_product.purchase_id`), `CHECK` nos estados e valores, e chaves estrangeiras.
 
-O esquema é versionado com Flyway em `apps/api/src/main/resources/db/migration`.
+O esquema é versionado com Flyway em `apps/api/src/main/resources/db/migration` e aplicado pela API. A divisão de escrita entre API e processador está no [ADR 0006](adr/0006-rabbitmq-e-processador-separado.md).
 
 ## Decisões
 

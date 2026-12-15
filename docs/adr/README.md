@@ -8,4 +8,6 @@ Formato: contexto, decisão, alternativas consideradas e consequências. Uma dec
 | [0002](0002-postgresql-jdbc-flyway.md) | PostgreSQL com SQL explícito (JdbcClient) e Flyway | Aceita |
 | [0003](0003-idempotencia-da-compra.md) | Idempotência da compra pela chave única no banco | Aceita |
 | [0004](0004-transactional-outbox.md) | Transactional outbox para o evento de carregamento | Aceita |
-| [0005](0005-entrega-em-processo-antes-do-broker.md) | Entrega em processo antes do broker | Aceita (temporária) |
+| [0005](0005-entrega-em-processo-antes-do-broker.md) | Entrega em processo antes do broker | Substituída por 0006 |
+| [0006](0006-rabbitmq-e-processador-separado.md) | RabbitMQ e processador de carregamentos separado | Aceita |
+| [0007](0007-falha-de-negocio-x-falha-tecnica.md) | Falha de negócio no banco, falha técnica na DLQ | Aceita |

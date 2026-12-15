@@ -88,3 +88,12 @@ A ordem de chegada dos callbacks não é garantida pelo simulador. A regra é: *
 
 - `NUMERIC(10,2)` no PostgreSQL e `BigDecimal` em Java. Nenhum valor monetário passa por `double`.
 - Moeda em ISO 4217 (`EUR`), guardada em cada compra.
+
+## Falhas de processamento
+
+| Tipo | Exemplo | Tratamento |
+|---|---|---|
+| Negócio/integração | Sistema de cartões indisponível, cartão bloqueado | Gravado no carregamento (`RETRY_SCHEDULED` ou `FAILED`), visível na API de suporte |
+| Técnica | Mensagem malformada, carregamento inexistente | 3 tentativas em memória e depois `loading.requested.dlq`, sem efeito no banco |
+
+Detalhes no [ADR 0007](adr/0007-falha-de-negocio-x-falha-tecnica.md).

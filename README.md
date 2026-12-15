@@ -1,46 +1,50 @@
 # TransitFlow
 
-**Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional e recuperação de falhas.**
+**Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional, RabbitMQ e recuperação de falhas.**
 
 [![ci](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml/badge.svg)](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml)
 
-Uma empresa de transportes (fictícia) vende passes mensais e viagens avulsas que são carregados em cartões virtuais. **Pagamento confirmado e carregamento concluído são estados separados**: o pagamento pode ser confirmado duas vezes, chegar fora de ordem ou ser seguido por uma falha no sistema de cartões. O projeto mostra como tratar esses casos sem cobrar ou carregar em dobro, e como o suporte investiga e recupera o que falhou.
+Uma empresa de transportes (fictícia) vende passes mensais e viagens avulsas que são carregados em cartões virtuais. **Pagamento confirmado e carregamento concluído são estados separados**: o pagamento pode ser confirmado duas vezes, chegar fora de ordem ou ser seguido por uma falha no sistema de cartões; o broker ou o processador podem cair. O projeto mostra como tratar esses casos sem cobrar ou carregar em dobro, e como o suporte investiga e recupera o que falhou.
 
 Todos os dados, empresas, preços e regras são fictícios.
 
 ```mermaid
 flowchart LR
-  P[Passageiro] -->|POST /purchases<br/>Idempotency-Key| API[API Spring Boot]
+  P[Passageiro] -->|POST /purchases<br/>Idempotency-Key| API[API]
   SIM[Simulador de pagamentos] -->|callback| API
+  SUP[Suporte] -->|reprocessa com auditoria| API
   API --> DB[(PostgreSQL)]
-  DB -->|outbox_event| RELAY[Relay da outbox]
-  RELAY -->|LoadingRequested| PROC[Processador de carregamentos]
+  API -->|outbox + publisher confirms| MQ{{RabbitMQ}}
+  MQ -->|loading.requested| PROC[loading-processor]
+  MQ -.->|falhas técnicas| DLQ[(DLQ)]
   PROC -->|novas tentativas| PROC
   PROC --> DB
-  SUP[Suporte] -->|reprocessa com auditoria| API
 ```
 
 ## O que já funciona
 
-| Garantia | Como | Teste |
+| Garantia | Como | Evidência |
 |---|---|---|
 | Compra repetida não duplica | `Idempotency-Key` única + `INSERT ... ON CONFLICT DO NOTHING`; 20 requisições simultâneas geram uma compra | `PurchaseIdempotencyIT` |
 | Confirmação duplicada tem um único efeito | `processed_event` por `eventId` + transição condicionada a `PENDING` | `PaymentCallbackIT` |
 | Recusa fora de ordem não desfaz a confirmação | O primeiro resultado final vence | `PaymentCallbackIT` |
-| Confirmação e evento nunca se separam | Transactional outbox na mesma transação ([ADR 0004](docs/adr/0004-transactional-outbox.md)) | `OutboxRedeliveryIT` |
-| Reentrega do evento não carrega duas vezes | Consumidor idempotente + `loaded_product.purchase_id` único | `OutboxRedeliveryIT` |
-| Falhas temporárias são retentadas | Backoff exponencial com limite, `FOR UPDATE SKIP LOCKED` | `LoadingRetryIT` |
-| Falhas esgotadas vão para o suporte | Estado `FAILED`, reprocessamento com motivo e auditoria | `LoadingRetryIT` |
+| Confirmação e evento nunca se separam | Transactional outbox na mesma transação ([ADR 0004](docs/adr/0004-transactional-outbox.md)) | `OutboxPublishIT` |
+| Broker fora do ar não perde eventos | Evento só sai da outbox após o ack do RabbitMQ | [Experimento 001](docs/experimentos/001-broker-indisponivel.md) |
+| Processador fora do ar não afeta vendas | Fila durável; carregamento retomado quando ele volta | [Experimento 002](docs/experimentos/002-processador-indisponivel.md) |
+| Reentrega não carrega duas vezes | Consumidor idempotente + `loaded_product.purchase_id` único | `LoadingConsumerIT` |
+| Falhas temporárias são retentadas | Backoff exponencial com limite, `FOR UPDATE SKIP LOCKED` | `LoadingConsumerIT` |
+| Falhas esgotadas vão para o suporte | Estado `FAILED`, reprocessamento com motivo e auditoria | `LoadingConsumerIT`, `SupportReprocessIT` |
+| Mensagem inválida não trava a fila | 3 tentativas e fila de falhas ([ADR 0007](docs/adr/0007-falha-de-negocio-x-falha-tecnica.md)) | `LoadingConsumerIT`, [experimento 003](docs/experimentos/003-mensagem-invalida-dlq.md) |
 | Dinheiro sem ponto flutuante | `NUMERIC(10,2)`, `BigDecimal`, JSON como string decimal | `PurchaseIdempotencyIT` |
 
-Os testes de integração rodam contra PostgreSQL real com Testcontainers.
+Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testcontainers. O CI também sobe o ambiente completo com Docker Compose e executa o fluxo de compra de ponta a ponta.
 
 ## Executar
 
 **Requisitos:** Docker e Python 3 (só para o script de demonstração). Java 25 é necessário apenas para rodar os testes fora do Docker.
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 python scripts/demo.py --duplicate-callback
 ```
 
@@ -48,8 +52,8 @@ Saída resumida:
 
 ```text
 == Compra enviada duas vezes com a mesma Idempotency-Key
-1ª: HTTP 201 compra 32e259b4-... PENDING_PAYMENT 40.00 EUR
-2ª: HTTP 200 compra 32e259b4-... Idempotent-Replayed=true
+1ª: HTTP 201 compra c828ec98-... PENDING_PAYMENT 40.00 EUR
+2ª: HTTP 200 compra c828ec98-... Idempotent-Replayed=true
 
 == Simulador de pagamentos: CONFIRMED
 callback 1: HTTP 200 {'outcome': 'APPLIED', 'paymentStatus': 'CONFIRMED'}
@@ -59,10 +63,10 @@ callback 2: HTTP 200 {'outcome': 'DUPLICATE', 'paymentStatus': 'CONFIRMED'}
 compra=COMPLETED carregamento=COMPLETED tentativas=1
 ```
 
-Para ver as novas tentativas, suba a API com falhas simuladas no sistema de cartões:
+Para ver as novas tentativas, suba o processador com falhas simuladas no sistema de cartões:
 
 ```bash
-CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --build api
+CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --wait loading-processor
 python scripts/demo.py --product SINGLE_TRIP
 ```
 
@@ -72,7 +76,13 @@ compra=PAID carregamento=RETRY_SCHEDULED tentativas=2 erro=Sistema de cartões i
 compra=COMPLETED carregamento=COMPLETED tentativas=3
 ```
 
-Remover o ambiente, incluindo o volume do banco:
+| Serviço | Endereço |
+|---|---|
+| API | http://localhost:8080 |
+| loading-processor (health) | http://localhost:8081/actuator/health |
+| Painel do RabbitMQ | http://localhost:15672 (`transitflow` / `transitflow`) |
+
+Remover o ambiente, incluindo os volumes:
 
 ```bash
 docker compose down -v
@@ -81,18 +91,21 @@ docker compose down -v
 ### Testes
 
 ```bash
-cd apps/api
-./mvnw verify
+cd apps/api && ./mvnw verify
+cd apps/loading-processor && ./mvnw verify
 ```
+
+Os testes do processador aplicam as migrações da API a partir do repositório; rode-os a partir de `apps/loading-processor`.
 
 ## Stack
 
 | Em uso | Próximas fases |
 |---|---|
-| Java 25, Spring Boot 4, `JdbcClient` | RabbitMQ (fila de falhas) |
-| PostgreSQL 17, Flyway | Keycloak, React + TypeScript |
-| Testcontainers, JUnit 5, Awaitility | GitLab CI, Terraform + Azure |
-| Docker Compose, GitHub Actions | Kubernetes + Helm, OpenTelemetry, Prometheus, Grafana |
+| Java 25, Spring Boot 4, `JdbcClient` | Keycloak, React + TypeScript |
+| PostgreSQL 17, Flyway | GitLab CI, Terraform + Azure |
+| RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | Kubernetes + Helm |
+| Testcontainers, JUnit 5, Awaitility | OpenTelemetry, Prometheus, Grafana, Loki, Jaeger |
+| Docker Compose, GitHub Actions | |
 
 Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap](docs/roadmap.md).
 
@@ -100,24 +113,26 @@ Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap
 
 - [Produto](docs/produto.md): problema, usuários, limites e cenários
 - [Regras de negócio](docs/regras-de-negocio.md): estados, idempotência, eventos repetidos e fora de ordem
-- [Arquitetura](docs/arquitetura.md): componentes, fluxo da compra e modelo de dados
+- [Arquitetura](docs/arquitetura.md): componentes, fluxo da compra, mensageria e modelo de dados
 - [API](docs/api.md)
 - [Decisões de arquitetura](docs/adr/)
-- [Experimentos de falha](docs/experimentos/)
+- [Experimentos de falha](docs/experimentos/): hipótese, procedimento, resultado e evidência
 - [Roadmap](docs/roadmap.md)
 
 ## Estrutura
 
 ```text
-apps/api/        API principal (monólito modular)
-docs/            produto, regras, arquitetura, ADRs, experimentos
-scripts/         demonstração e simulação do provedor de pagamentos
+apps/api/                API principal (monólito modular, dona do esquema)
+apps/loading-processor/  consumidor do RabbitMQ e processamento de carregamentos
+docs/                    produto, regras, arquitetura, ADRs, experimentos
+scripts/                 demonstração e simulação do provedor de pagamentos
 docker-compose.yml
 ```
 
 ## Limitações conhecidas
 
 - Sem autenticação: até a fase 6, o ator do suporte vem de um cabeçalho e qualquer cliente pode consultar qualquer cartão.
-- O evento de carregamento é entregue dentro do processo; API e processador falham juntos até a fase 5 ([ADR 0005](docs/adr/0005-entrega-em-processo-antes-do-broker.md)).
+- API e processador compartilham o banco ([ADR 0006](docs/adr/0006-rabbitmq-e-processador-separado.md)); mudanças de esquema precisam ser compatíveis com a versão anterior do processador.
+- Ainda não há ferramenta para reenviar mensagens da DLQ; hoje isso é feito pelo painel do RabbitMQ.
 - As tabelas `outbox_event` e `processed_event` ainda não têm rotina de limpeza.
 - Ainda não há métricas nem rastreamento distribuído.

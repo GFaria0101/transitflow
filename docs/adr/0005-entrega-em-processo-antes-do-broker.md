@@ -1,6 +1,6 @@
 # 0005 - Entrega em processo antes do broker
 
-**Estado:** Aceita (temporária, até a fase 5)
+**Estado:** Substituída por [0006](0006-rabbitmq-e-processador-separado.md)
 
 ## Contexto
 

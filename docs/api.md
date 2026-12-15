@@ -82,4 +82,5 @@ Até a fase 6, o ator é identificado pelo cabeçalho `X-Actor`.
 | Caminho | Descrição |
 |---|---|
 | `/actuator/health/liveness` | Processo vivo |
-| `/actuator/health/readiness` | Pronto para receber tráfego (inclui banco) |
+| `/actuator/health/readiness` | Pronto para receber tráfego. Inclui o banco, mas não o RabbitMQ: com o broker fora do ar a API continua vendendo e os eventos esperam na outbox |
+| `:8081/actuator/health/readiness` | Readiness do `loading-processor` |

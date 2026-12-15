@@ -23,18 +23,31 @@ Logs, consultas SQL, prints de dashboard, saída de testes.
 O que mudar, e o ticket ou commit correspondente.
 ```
 
-## Planejados
+## Executados
 
-| Cenário | O que demonstrar | Coberto por teste automatizado |
+| # | Cenário | Resultado |
 |---|---|---|
-| Usuário repete uma compra | Idempotência e resposta consistente | Sim (`PurchaseIdempotencyIT`) |
-| Pagamento envia confirmação duplicada | Um único efeito no negócio | Sim (`PaymentCallbackIT`) |
-| Sistema de cartões falha temporariamente | Novas tentativas até concluir | Sim (`LoadingRetryIT`) |
-| Uma operação falha repetidamente | Investigação e reprocessamento auditado | Sim (`LoadingRetryIT`) |
-| Processador fica indisponível | Operações preservadas e processadas depois | Pendente (fase 5) |
-| Broker fica indisponível | Eventos publicados depois, sem perda silenciosa | Pendente (fase 5) |
-| Consulta fica lenta | Diagnóstico com `EXPLAIN ANALYZE` e comparação | Pendente |
-| Release com defeito | Rollback considerando compatibilidade do banco | Pendente |
-| Banco precisa ser recuperado | Restauração de backup e tempo de recuperação | Pendente |
-| Cartão de outra pessoa | Bloqueio pela autorização | Pendente (fase 6) |
-| Muitas compras simultâneas | Capacidade e comportamento sob carga | Pendente |
+| [001](001-broker-indisponivel.md) | Broker indisponível | Compra aceita, evento publicado ~9 s depois de o broker voltar, um único título |
+| [002](002-processador-indisponivel.md) | Processador indisponível | 3 compras retidas na fila, concluídas 5 s após o processador voltar |
+| [003](003-mensagem-invalida-dlq.md) | Mensagem que falha repetidamente | 3 tentativas e encaminhamento para a DLQ, sem efeito no banco |
+
+## Cobertos por testes automatizados
+
+| Cenário | Teste |
+|---|---|
+| Usuário repete uma compra | `PurchaseIdempotencyIT` (API) |
+| Pagamento envia confirmação duplicada | `PaymentCallbackIT` (API) |
+| Evento reentregue ou republicado | `LoadingConsumerIT` (processador) |
+| Sistema de cartões falha temporariamente | `LoadingConsumerIT` (processador) |
+| Falhas esgotadas e reprocessamento auditado | `LoadingConsumerIT` (processador) e `SupportReprocessIT` (API) |
+| Mensagem inválida vai para a DLQ | `LoadingConsumerIT` (processador) |
+
+## Pendentes
+
+| Cenário | O que demonstrar |
+|---|---|
+| Consulta fica lenta | Diagnóstico com `EXPLAIN ANALYZE` e comparação |
+| Release com defeito | Rollback considerando compatibilidade do banco |
+| Banco precisa ser recuperado | Restauração de backup e tempo de recuperação |
+| Cartão de outra pessoa | Bloqueio pela autorização (fase 6) |
+| Muitas compras simultâneas | Capacidade e comportamento sob carga |
