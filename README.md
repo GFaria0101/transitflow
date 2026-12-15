@@ -29,7 +29,7 @@ flowchart LR
 | Confirmação duplicada tem um único efeito | `processed_event` por `eventId` + transição condicionada a `PENDING` | `PaymentCallbackIT` |
 | Recusa fora de ordem não desfaz a confirmação | O primeiro resultado final vence | `PaymentCallbackIT` |
 | Confirmação e evento nunca se separam | Transactional outbox na mesma transação ([ADR 0004](docs/adr/0004-transactional-outbox.md)) | `OutboxPublishIT` |
-| Broker fora do ar não perde eventos | Evento só sai da outbox após o ack do RabbitMQ | [Experimento 001](docs/experimentos/001-broker-indisponivel.md) |
+| Broker fora do ar não perde eventos | Evento só sai da outbox após o ack do RabbitMQ; espera crescente entre tentativas | [Experimento 001](docs/experimentos/001-broker-indisponivel.md) |
 | Processador fora do ar não afeta vendas | Fila durável; carregamento retomado quando ele volta | [Experimento 002](docs/experimentos/002-processador-indisponivel.md) |
 | Reentrega não carrega duas vezes | Consumidor idempotente + `loaded_product.purchase_id` único | `LoadingConsumerIT` |
 | Falhas temporárias são retentadas | Backoff exponencial com limite, `FOR UPDATE SKIP LOCKED` | `LoadingConsumerIT` |

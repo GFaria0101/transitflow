@@ -27,4 +27,4 @@ Quando o pagamento é confirmado, duas coisas precisam acontecer: gravar o novo 
 - Atraso entre a confirmação e o carregamento igual ao intervalo de polling (500 ms por padrão).
 - A tabela cresce; será preciso uma rotina de limpeza para eventos publicados antigos.
 - Métrica a acompanhar na fase 9: idade do evento mais antigo não publicado.
-- Com o RabbitMQ (ADR 0006), o evento só é marcado como publicado depois da confirmação do broker. Na primeira falha o relay interrompe o lote e tenta de novo no próximo ciclo, mantendo a ordem dos eventos pendentes. Medido no [experimento 001](../experimentos/001-broker-indisponivel.md).
+- Com o RabbitMQ (ADR 0006), o evento só é marcado como publicado depois da confirmação do broker. Na primeira falha o relay interrompe o lote, mantendo a ordem dos eventos pendentes, e passa a esperar cada vez mais entre as tentativas (1 s até 10 s). Medido no [experimento 001](../experimentos/001-broker-indisponivel.md).

@@ -27,7 +27,7 @@ O que mudar, e o ticket ou commit correspondente.
 
 | # | Cenário | Resultado |
 |---|---|---|
-| [001](001-broker-indisponivel.md) | Broker indisponível | Compra aceita, evento publicado ~9 s depois de o broker voltar, um único título |
+| [001](001-broker-indisponivel.md) | Broker indisponível | Compra aceita, um único título; após as melhorias, 5 avisos no log (antes 40) e conclusão 8 s depois de o broker voltar |
 | [002](002-processador-indisponivel.md) | Processador indisponível | 3 compras retidas na fila, concluídas 5 s após o processador voltar |
 | [003](003-mensagem-invalida-dlq.md) | Mensagem que falha repetidamente | 3 tentativas e encaminhamento para a DLQ, sem efeito no banco |
 

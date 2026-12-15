@@ -22,7 +22,6 @@ Uma compra fictícia funcionando localmente, com banco, testes e prevenção de 
 ## Próximos passos
 
 - Fase 6: Keycloak, com perfis de passageiro e suporte; o passageiro só consulta os próprios cartões.
-- Relay da outbox com espera crescente depois de falhas consecutivas (achado do [experimento 001](experimentos/001-broker-indisponivel.md)).
 - Ferramenta de suporte para inspecionar e reenviar mensagens da DLQ, com auditoria.
 - Consulta do suporte para "compras pagas sem carregamento há mais de N minutos" (indicador de negócio).
 - Limpeza periódica de `outbox_event` e `processed_event`.

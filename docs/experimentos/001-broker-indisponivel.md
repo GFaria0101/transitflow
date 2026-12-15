@@ -54,7 +54,40 @@ WARN ... OutboxRelay : Falha ao publicar evento id=2 type=LoadingRequested event
 
 Hipótese confirmada. A compra não depende do broker para ser aceita, e nenhum evento se perdeu: o relay só marca o evento depois da confirmação do RabbitMQ (publisher confirms). O grupo de readiness da API não inclui o RabbitMQ de propósito, para que um orquestrador não tire a API do ar por causa do broker.
 
+## Melhorias aplicadas
+
+1. **Espera crescente no relay da outbox.** Depois de falhas seguidas, o relay espera 1 s, 2 s, 4 s, 8 s e depois 10 s entre as tentativas (`transitflow.outbox.retry-base-delay` e `retry-max-delay`). O teto também é o atraso máximo para retomar a publicação depois que o broker volta, por isso ficou em 10 s e não mais. Um sucesso zera a espera e registra `Publicação retomada depois de N falhas consecutivas`. Coberto por `PublishBackoffTest` e `OutboxBrokerOutageIT`.
+2. **Timeout de conexão com o RabbitMQ em 5 s** nas duas aplicações. Ao repetir o experimento, o consumidor do processador ficou preso 60 s numa única tentativa de reconexão (`SocketTimeoutException: Connect timed out`, timeout padrão do cliente) e a compra só concluiu 23 s depois de o broker voltar. Na primeira execução isso não apareceu por acaso de timing.
+
+## Repetição depois das melhorias
+
+**Data:** 2026-12-15 · mesmo ambiente e procedimento · broker parado por 37 s (11:21:17 a 11:21:54 UTC)
+
+| | Antes | Depois |
+|---|---|---|
+| `WARN` de publicação no log da API | 40 | 5 |
+| Tentativas de publicação do evento | 41 | 6 |
+| Conclusão da compra após iniciar o broker | 9 s na 1ª execução, 23 s na 2ª | 8 s |
+| Do evento publicado ao título carregado | — | 56 ms |
+| Títulos no cartão | 1 | 1 |
+
+```text
+11:21:33.570Z falhas_consecutivas=1 próxima_tentativa_em=PT1S
+11:21:34.576Z falhas_consecutivas=2 próxima_tentativa_em=PT2S
+11:21:36.583Z falhas_consecutivas=3 próxima_tentativa_em=PT4S
+11:21:40.591Z falhas_consecutivas=4 próxima_tentativa_em=PT8S
+11:21:52.594Z falhas_consecutivas=5 próxima_tentativa_em=PT10S
+11:22:02.667Z Publicação retomada depois de 5 falhas consecutivas
+11:22:02.737Z Carregamento concluído loadingId=b45f346d-...   (loading-processor)
+```
+
+```text
+  compra   | attempts | publish_attempts | atraso_publicacao | publicado_ate_carregado | titulos
+-----------+----------+------------------+-------------------+-------------------------+---------
+ COMPLETED |        1 |                6 | 00:00:33.534658   | 00:00:00.05638          |       1
+```
+
 ## Melhoria necessária
 
-- O relay tenta de novo a cada 500 ms e gera um `WARN` por tentativa (40 linhas em ~20 s). Adicionar espera crescente entre tentativas depois de falhas consecutivas.
 - Expor a idade do evento pendente mais antigo como métrica (fase 9), com alerta.
+- A espera fica em memória, por instância. Com várias instâncias da API, cada uma desacelera sozinha; aceitável enquanto forem poucas.
