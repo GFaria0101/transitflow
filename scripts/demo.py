@@ -46,7 +46,10 @@ def main():
     parser.add_argument("--duplicate-callback", action="store_true", help="reenvia o mesmo callback")
     parser.add_argument("--delay", type=float, default=0.0, help="segundos antes do callback")
     parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--no-wait", action="store_true", help="só envia compra e pagamento, sem acompanhar")
+    parser.add_argument("--expect", help="estado final esperado (padrão: COMPLETED, ou PAYMENT_DECLINED se recusado)")
     args = parser.parse_args()
+    expected = args.expect or ("COMPLETED" if args.result == "CONFIRMED" else "PAYMENT_DECLINED")
     base = args.base_url.rstrip("/")
 
     step("Usuário e cartão")
@@ -76,6 +79,10 @@ def main():
         status, _, answer = call(base, "POST", "/api/v1/payment-provider/callbacks", event)
         print(f"callback {attempt + 1}: HTTP {status} {answer}")
 
+    if args.no_wait:
+        print(f"\ncompra {purchase['id']}")
+        return 0
+
     step("Acompanhando a compra")
     deadline = time.monotonic() + args.timeout
     last = None
@@ -101,6 +108,9 @@ def main():
               + (f", viagens {product['tripsRemaining']}" if product["tripsRemaining"] is not None else ""))
     if not details["products"]:
         print("nenhum título carregado")
+    if current["status"] != expected:
+        print(f"\nERRO: estado final {current['status']}, esperado {expected}")
+        return 1
     return 0
 
 

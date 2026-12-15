@@ -17,19 +17,50 @@ services:
       timeout: 3s
       retries: 10
 
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: transitflow
+      RABBITMQ_DEFAULT_PASS: transitflow
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"   # painel de administração
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   api:
     build: ./apps/api
     depends_on:
       postgres:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: local
       DB_URL: jdbc:postgresql://postgres:5432/transitflow
-      DB_USER: transitflow
-      DB_PASSWORD: transitflow
-      TRANSITFLOW_CARDSYSTEM_FAILURERATE: ${CARD_SYSTEM_FAILURE_RATE:-0.0}
+      RABBITMQ_HOST: rabbitmq
     ports:
       - "127.0.0.1:8080:8080"
 
+  loading-processor:
+    build: ./apps/loading-processor
+    depends_on:
+      api:
+        condition: service_healthy   # a API aplica as migrações do banco
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/transitflow
+      RABBITMQ_HOST: rabbitmq
+      TRANSITFLOW_CARDSYSTEM_FAILURERATE: ${CARD_SYSTEM_FAILURE_RATE:-0.0}
+    ports:
+      - "127.0.0.1:8081:8081"
+
 volumes:
   pgdata:
+  rabbitdata:
