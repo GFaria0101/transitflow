@@ -1,6 +1,7 @@
 package dev.transitflow.outbox;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 
 import dev.transitflow.shared.TransitFlowProperties;
@@ -15,8 +16,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Publica os eventos gravados na outbox. A entrega é "pelo menos uma vez": se a aplicação cair
  * depois do ack do broker e antes de marcar o evento, ele é publicado de novo e o consumidor descarta.
  *
- * <p>Na primeira falha o lote é interrompido: quase sempre o broker está indisponível, e continuar
- * só acumularia timeouts. Os eventos ficam pendentes e são publicados quando o broker voltar.
+ * <p>Na primeira falha o lote é interrompido: quase sempre o broker está indisponível. Depois de
+ * falhas consecutivas o relay espera cada vez mais entre os ciclos ({@link PublishBackoff}), para
+ * não inundar o log nem o broker que está voltando. Os eventos continuam pendentes no banco.
  */
 @Component
 public class OutboxRelay {
@@ -28,6 +30,7 @@ public class OutboxRelay {
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final int batchSize;
+    private final PublishBackoff backoff;
 
     OutboxRelay(OutboxRepository outbox, EventPublisher publisher, PlatformTransactionManager transactionManager,
                 Clock clock, TransitFlowProperties properties) {
@@ -36,11 +39,15 @@ public class OutboxRelay {
         this.transaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.batchSize = properties.outbox().batchSize();
+        this.backoff = new PublishBackoff(clock, properties.outbox().retryBaseDelay(),
+                properties.outbox().retryMaxDelay());
     }
 
     @Scheduled(fixedDelayString = "${transitflow.outbox.poll-interval}")
     void poll() {
-        relayBatch();
+        if (backoff.shouldAttempt()) {
+            relayBatch();
+        }
     }
 
     /** @return quantidade de eventos publicados neste lote */
@@ -52,12 +59,18 @@ public class OutboxRelay {
                 try {
                     publisher.publish(event);
                 } catch (RuntimeException e) {
-                    log.warn("Falha ao publicar evento id={} type={} eventId={} pendentes_no_lote={}: {}",
-                            event.id(), event.eventType(), event.eventId(), events.size() - ok, e.getMessage());
                     outbox.markFailed(event.id(), e.toString());
-                    break;
+                    Duration wait = backoff.recordFailure();
+                    log.warn("Falha ao publicar evento id={} type={} eventId={} falhas_consecutivas={} "
+                                    + "próxima_tentativa_em={}: {}", event.id(), event.eventType(), event.eventId(),
+                            backoff.consecutiveFailures(), wait, e.getMessage());
+                    return ok;
                 }
                 outbox.markPublished(event.id(), clock.instant());
+                int previousFailures = backoff.recordSuccess();
+                if (previousFailures > 0) {
+                    log.info("Publicação retomada depois de {} falhas consecutivas", previousFailures);
+                }
                 ok++;
             }
             return ok;

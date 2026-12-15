@@ -12,6 +12,8 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:transitflow}
     password: ${RABBITMQ_PASSWORD:transitflow}
+    # Padrão do cliente é 60 s: uma tentativa de reconexão presa atrasa a retomada (experimento 001)
+    connection-timeout: 5s
     # Confirmação do broker para cada publicação e devolução de mensagens sem rota
     publisher-confirm-type: correlated
     publisher-returns: true
@@ -43,6 +45,10 @@ transitflow:
     poll-interval: 500ms
     batch-size: 50
     confirm-timeout: 5s
+    # Espera entre tentativas depois de falhas seguidas de publicação (broker fora do ar)
+    retry-base-delay: 1s
+    # O teto também limita o atraso para retomar a publicação depois que o broker volta
+    retry-max-delay: 10s
   workers:
     enabled: true
 
