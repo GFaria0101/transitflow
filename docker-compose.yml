@@ -1,0 +1,35 @@
+name: transitflow
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: transitflow
+      POSTGRES_USER: transitflow
+      POSTGRES_PASSWORD: transitflow
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transitflow -d transitflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./apps/api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      DB_URL: jdbc:postgresql://postgres:5432/transitflow
+      DB_USER: transitflow
+      DB_PASSWORD: transitflow
+      TRANSITFLOW_CARDSYSTEM_FAILURERATE: ${CARD_SYSTEM_FAILURE_RATE:-0.0}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pgdata:
