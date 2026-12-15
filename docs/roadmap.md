@@ -1,0 +1,37 @@
+# Roadmap
+
+| Fase | O que fazer | Critério de conclusão | Estado |
+|---|---|---|---|
+| 1. Definir o produto | Problema, usuários, regras, limites e cenários | Explicar o projeto em dois minutos | Concluída ([produto](produto.md)) |
+| 2. Preparar o repositório | Estrutura, README, decisões de arquitetura | Outra pessoa entender como acompanhar o trabalho | Concluída |
+| 3. API e banco | Cartões, catálogo e compras, com migrações | Criar e consultar compras com testes passando | Concluída |
+| 4. Integridade | Idempotência, restrições e testes concorrentes | Repetições e concorrência sem duplicidades | Concluída |
+| 5. Carregamentos | Broker, outbox, consumidor e falhas | Compra confirmada resulta em um único carregamento | Em andamento: outbox e consumidor prontos, falta o RabbitMQ |
+| 6. Identidade | Keycloak, perfis e autorização | Passageiro e suporte só acessam o permitido | Pendente |
+| 7. Portal | Telas essenciais (React + TypeScript) | Demonstrar o fluxo sem Postman | Pendente |
+| 8. Entrega | Pipeline de testes, imagens e implantação | Alteração validada segue pelo pipeline | Parcial: CI de testes |
+| 9. Observabilidade | Métricas, logs, traces e dashboards | Localizar uma compra em todos os componentes | Pendente |
+| 10. Cloud | Terraform + Azure, deploy e remoção | Reproduzir o ambiente pela documentação | Pendente |
+| 11. Confiabilidade | Carga, falhas, rollback e restauração | Resultados reproduzíveis publicados | Pendente |
+| 12. Portfólio | Demonstração e documentação final | Recrutador entende, técnico consegue avaliar | Pendente |
+
+## Primeiro marco
+
+Uma compra fictícia funcionando localmente, com banco, testes e prevenção de duplicidade. **Concluído.**
+
+## Próximos passos
+
+- Fase 5: trocar a entrega em processo por RabbitMQ, com fila de falhas (DLQ), e separar o processador em `apps/loading-processor`.
+- Simulador de pagamentos como serviço próprio, enviando callbacks com atraso e repetição.
+- Consulta do suporte para "compras pagas sem carregamento há mais de N minutos" (indicador de negócio).
+
+## Evoluções opcionais
+
+Cada uma só entra com um problema que ela resolva e uma medição antes/depois.
+
+| Tecnologia | Problema |
+|---|---|
+| Redis | Reduzir latência do catálogo, com estratégia de invalidação |
+| Kong | Limites de requisições e políticas de API |
+| Kubernetes + Helm | Deploy, limites de recursos e recuperação |
+| OpenTelemetry, Prometheus, Grafana, Loki, Jaeger | Seguir uma compra entre componentes |
