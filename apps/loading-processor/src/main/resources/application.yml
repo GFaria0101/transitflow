@@ -10,6 +10,8 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:transitflow}
     password: ${RABBITMQ_PASSWORD:transitflow}
+    # Padrão do cliente é 60 s: uma tentativa de reconexão presa atrasa a retomada (experimento 001)
+    connection-timeout: 5s
     listener:
       simple:
         prefetch: 10
