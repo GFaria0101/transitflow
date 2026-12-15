@@ -39,32 +39,11 @@ class LoadingRepository {
         return id;
     }
 
-    /** Trava o carregamento para uma tentativa. Vazio se outro worker já estiver com ele. */
-    Optional<Loading> lockForAttempt(UUID id) {
-        return jdbc.sql("select " + COLUMNS + " from loading where id = :id for update skip locked")
-                .param("id", id)
-                .query(LoadingRepository::map)
-                .optional();
-    }
-
     Optional<Loading> findById(UUID id) {
         return jdbc.sql("select " + COLUMNS + " from loading where id = :id")
                 .param("id", id)
                 .query(LoadingRepository::map)
                 .optional();
-    }
-
-    List<UUID> findDueRetries(Instant now, int limit) {
-        return jdbc.sql("""
-                        select id from loading
-                        where status = 'RETRY_SCHEDULED' and next_attempt_at <= :now
-                        order by next_attempt_at
-                        limit :limit
-                        """)
-                .param("now", ts(now))
-                .param("limit", limit)
-                .query(UUID.class)
-                .list();
     }
 
     List<Loading> findByStatus(LoadingStatus status, int limit) {
@@ -73,45 +52,6 @@ class LoadingRepository {
                 .param("limit", limit)
                 .query(LoadingRepository::map)
                 .list();
-    }
-
-    void markCompleted(UUID id, int attempts, Instant now) {
-        jdbc.sql("""
-                        update loading set status = 'COMPLETED', attempts = :attempts, next_attempt_at = null,
-                                           last_error = null, updated_at = :now, completed_at = :now
-                        where id = :id
-                        """)
-                .param("id", id)
-                .param("attempts", attempts)
-                .param("now", ts(now))
-                .update();
-    }
-
-    void scheduleRetry(UUID id, int attempts, Instant nextAttemptAt, String error, Instant now) {
-        jdbc.sql("""
-                        update loading set status = 'RETRY_SCHEDULED', attempts = :attempts,
-                                           next_attempt_at = :next, last_error = :error, updated_at = :now
-                        where id = :id
-                        """)
-                .param("id", id)
-                .param("attempts", attempts)
-                .param("next", ts(nextAttemptAt))
-                .param("error", truncate(error))
-                .param("now", ts(now))
-                .update();
-    }
-
-    void markFailed(UUID id, int attempts, String error, Instant now) {
-        jdbc.sql("""
-                        update loading set status = 'FAILED', attempts = :attempts, next_attempt_at = null,
-                                           last_error = :error, updated_at = :now
-                        where id = :id
-                        """)
-                .param("id", id)
-                .param("attempts", attempts)
-                .param("error", truncate(error))
-                .param("now", ts(now))
-                .update();
     }
 
     /** Volta um carregamento falhado para a fila. Só altera se ainda estiver {@code FAILED}. */
@@ -130,12 +70,5 @@ class LoadingRepository {
         return new Loading(uuid(rs, "id"), uuid(rs, "purchase_id"), LoadingStatus.valueOf(rs.getString("status")),
                 rs.getInt("attempts"), instant(rs, "next_attempt_at"), rs.getString("last_error"),
                 instant(rs, "created_at"), instant(rs, "updated_at"), instant(rs, "completed_at"));
-    }
-
-    private static String truncate(String value) {
-        if (value == null) {
-            return null;
-        }
-        return value.length() <= 500 ? value : value.substring(0, 500);
     }
 }

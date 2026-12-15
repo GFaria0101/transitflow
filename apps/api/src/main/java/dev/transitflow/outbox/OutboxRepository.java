@@ -38,19 +38,17 @@ public class OutboxRepository {
 
     /**
      * Trava um lote de eventos não publicados. Outras instâncias do relay pulam as linhas travadas.
-     * Eventos que falharam {@code maxAttempts} vezes deixam de ser tentados e ficam para investigação.
      */
-    List<OutboxEvent> lockUnpublished(int limit, int maxAttempts) {
+    List<OutboxEvent> lockUnpublished(int limit) {
         return jdbc.sql("""
                         select id, event_id, event_type, aggregate_id, payload::text as payload, created_at
                         from outbox_event
-                        where published_at is null and publish_attempts < :maxAttempts
+                        where published_at is null
                         order by id
                         limit :limit
                         for update skip locked
                         """)
                 .param("limit", limit)
-                .param("maxAttempts", maxAttempts)
                 .query((rs, row) -> new OutboxEvent(rs.getLong("id"), uuid(rs, "event_id"),
                         rs.getString("event_type"), uuid(rs, "aggregate_id"), rs.getString("payload"),
                         instant(rs, "created_at")))

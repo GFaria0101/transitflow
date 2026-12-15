@@ -17,15 +17,17 @@ import org.springframework.http.ResponseEntity;
 
 class PaymentCallbackIT extends IntegrationTest {
 
+    private static final String LOADINGS = "select count(*) from loading where purchase_id = :id";
+    private static final String EVENTS = """
+            select count(*) from outbox_event where aggregate_id in (select id from loading where purchase_id = :id)""";
+
     @Test
-    void confirmedPaymentLoadsTheProductOnce() {
-        UUID card = newCard();
-        String[] purchase = newPurchase(card, "MONTHLY_PASS");
+    void confirmedPaymentRequestsOneLoading() {
+        String[] purchase = newPurchase(newCard(), "MONTHLY_PASS");
         UUID eventId = UUID.randomUUID();
 
-        ResponseEntity<Map<String, Object>> first = callback(eventId, purchase[1], "CONFIRMED");
-        assertThat(first.getBody()).containsEntry("outcome", "APPLIED");
-        awaitPurchaseStatus(purchase[0], "COMPLETED");
+        assertThat(callback(eventId, purchase[1], "CONFIRMED").getBody()).containsEntry("outcome", "APPLIED");
+        assertThat(purchaseStatus(purchase[0])).isEqualTo("PAID");
 
         // Mesmo evento entregue de novo
         assertThat(callback(eventId, purchase[1], "CONFIRMED").getBody()).containsEntry("outcome", "DUPLICATE");
@@ -33,11 +35,10 @@ class PaymentCallbackIT extends IntegrationTest {
         assertThat(callback(UUID.randomUUID(), purchase[1], "CONFIRMED").getBody())
                 .containsEntry("outcome", "IGNORED");
 
-        assertThat(count("select count(*) from loading where purchase_id = :id", purchase[0])).isEqualTo(1);
-        assertThat(count("select count(*) from loaded_product where purchase_id = :id", purchase[0])).isEqualTo(1);
-
-        Map<String, Object> cardDetails = http.get().uri("/api/v1/cards/{id}", card).retrieve().body(JSON);
-        assertThat((List<?>) cardDetails.get("products")).hasSize(1);
+        assertThat(count(LOADINGS, purchase[0])).isEqualTo(1);
+        assertThat(count(EVENTS, purchase[0])).isEqualTo(1);
+        assertThat(jdbc.sql("select status from loading where purchase_id = :id")
+                .param("id", UUID.fromString(purchase[0])).query(String.class).single()).isEqualTo("PENDING");
     }
 
     @Test
@@ -48,7 +49,7 @@ class PaymentCallbackIT extends IntegrationTest {
                 .containsEntry("outcome", "APPLIED");
 
         assertThat(purchaseStatus(purchase[0])).isEqualTo("PAYMENT_DECLINED");
-        assertThat(count("select count(*) from loading where purchase_id = :id", purchase[0])).isZero();
+        assertThat(count(LOADINGS, purchase[0])).isZero();
     }
 
     @Test
@@ -59,7 +60,7 @@ class PaymentCallbackIT extends IntegrationTest {
         ResponseEntity<Map<String, Object>> late = callback(UUID.randomUUID(), purchase[1], "DECLINED");
 
         assertThat(late.getBody()).containsEntry("outcome", "IGNORED").containsEntry("paymentStatus", "CONFIRMED");
-        awaitPurchaseStatus(purchase[0], "COMPLETED");
+        assertThat(purchaseStatus(purchase[0])).isEqualTo("PAID");
     }
 
     @Test
@@ -97,8 +98,7 @@ class PaymentCallbackIT extends IntegrationTest {
             assertThat(outcomes).filteredOn("DUPLICATE"::equals).hasSize(requests - 1);
         }
 
-        awaitPurchaseStatus(purchase[0], "COMPLETED");
-        assertThat(count("select count(*) from loading where purchase_id = :id", purchase[0])).isEqualTo(1);
-        assertThat(count("select count(*) from loaded_product where purchase_id = :id", purchase[0])).isEqualTo(1);
+        assertThat(count(LOADINGS, purchase[0])).isEqualTo(1);
+        assertThat(count(EVENTS, purchase[0])).isEqualTo(1);
     }
 }

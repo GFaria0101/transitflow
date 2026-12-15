@@ -7,6 +7,16 @@ spring:
     password: ${DB_PASSWORD:transitflow}
   flyway:
     locations: classpath:db/migration
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:transitflow}
+    password: ${RABBITMQ_PASSWORD:transitflow}
+    # Confirmação do broker para cada publicação e devolução de mensagens sem rota
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
   mvc:
     problemdetails:
       enabled: true
@@ -23,20 +33,16 @@ management:
     health:
       probes:
         enabled: true
+      group:
+        readiness:
+          # O broker fora do ar não impede a API de vender: os eventos esperam na outbox
+          include: readinessState,db
 
 transitflow:
   outbox:
     poll-interval: 500ms
     batch-size: 50
-  loading:
-    max-attempts: 5
-    retry-base-delay: 2s
-    retry-max-delay: 5m
-    retry-poll-interval: 1s
-    retry-batch-size: 20
-  card-system:
-    # Probabilidade de falha temporária simulada no sistema de cartões (0.0 a 1.0)
-    failure-rate: 0.0
+    confirm-timeout: 5s
   workers:
     enabled: true
 

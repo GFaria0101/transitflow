@@ -7,7 +7,10 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 
+import dev.transitflow.outbox.Messaging;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -18,12 +21,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "transitflow.outbox.poll-interval=100ms",
-        "transitflow.loading.retry-poll-interval=100ms",
-        "transitflow.loading.retry-base-delay=50ms",
-        "transitflow.loading.max-attempts=3"
+        "transitflow.outbox.poll-interval=100ms"
 })
-@Import({TestcontainersConfig.class, TestCardSystemConfig.class})
+@Import(TestcontainersConfig.class)
 public abstract class IntegrationTest {
 
     protected static final ParameterizedTypeReference<Map<String, Object>> JSON = new ParameterizedTypeReference<>() {
@@ -36,13 +36,12 @@ public abstract class IntegrationTest {
     protected JdbcClient jdbc;
 
     @Autowired
-    protected ControllableCardSystem cardSystem;
+    protected RabbitTemplate rabbit;
 
     protected RestClient http;
 
     @BeforeEach
     void setUpClient() {
-        cardSystem.reset();
         http = RestClient.builder()
                 .baseUrl("http://localhost:" + port)
                 .defaultStatusHandler(status -> true, (request, response) -> {
@@ -94,12 +93,35 @@ public abstract class IntegrationTest {
                 .param("id", UUID.fromString(purchaseId)).query(String.class).single();
     }
 
-    protected void awaitPurchaseStatus(String purchaseId, String expected) {
-        await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(100))
-                .untilAsserted(() -> assertThat(purchaseStatus(purchaseId)).isEqualTo(expected));
+    protected UUID loadingId(String purchaseId) {
+        return jdbc.sql("select id from loading where purchase_id = :id")
+                .param("id", UUID.fromString(purchaseId)).query(UUID.class).single();
     }
 
     protected int count(String sql, String purchaseId) {
         return jdbc.sql(sql).param("id", UUID.fromString(purchaseId)).query(Integer.class).single();
+    }
+
+    protected void awaitOutboxPublished(String purchaseId) {
+        await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(100)).untilAsserted(() ->
+                assertThat(count("""
+                        select count(*) from outbox_event
+                        where aggregate_id = (select id from loading where purchase_id = :id)
+                          and published_at is not null""", purchaseId)).isEqualTo(1));
+    }
+
+    /**
+     * Consome a fila do processador até achar a mensagem do carregamento. Nos testes da API não há
+     * processador, então as mensagens de outros testes também são retiradas da fila.
+     */
+    protected Message receiveLoadingMessage(UUID loadingId) {
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (System.currentTimeMillis() < deadline) {
+            Message message = rabbit.receive(Messaging.LOADING_QUEUE, 1_000);
+            if (message != null && loadingId.toString().equals(message.getMessageProperties().getHeader("aggregate-id"))) {
+                return message;
+            }
+        }
+        throw new AssertionError("Mensagem do carregamento " + loadingId + " não chegou à fila");
     }
 }

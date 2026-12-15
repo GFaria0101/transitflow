@@ -2,16 +2,15 @@ package dev.transitflow.card;
 
 import static dev.transitflow.shared.Jdbc.instant;
 import static dev.transitflow.shared.Jdbc.nullableInt;
-import static dev.transitflow.shared.Jdbc.ts;
 import static dev.transitflow.shared.Jdbc.uuid;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+/** Leitura dos títulos carregados. A escrita é do {@code loading-processor}. */
 @Repository
 public class LoadedProductRepository {
 
@@ -19,31 +18,6 @@ public class LoadedProductRepository {
 
     LoadedProductRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
-    }
-
-    /**
-     * Adiciona o título ao cartão. A chave única em {@code purchase_id} garante que uma compra
-     * gera no máximo um título, mesmo que o carregamento seja executado mais de uma vez.
-     *
-     * @return {@code true} se o título foi inserido agora
-     */
-    public boolean addIfAbsent(UUID cardId, UUID productId, UUID purchaseId,
-                               Instant validFrom, Instant validUntil, Integer trips, Instant now) {
-        return jdbc.sql("""
-                        insert into loaded_product
-                            (id, card_id, product_id, purchase_id, valid_from, valid_until, trips_remaining, loaded_at)
-                        values (:id, :cardId, :productId, :purchaseId, :validFrom, :validUntil, :trips, :now)
-                        on conflict (purchase_id) do nothing
-                        """)
-                .param("id", UUID.randomUUID())
-                .param("cardId", cardId)
-                .param("productId", productId)
-                .param("purchaseId", purchaseId)
-                .param("validFrom", ts(validFrom))
-                .param("validUntil", ts(validUntil))
-                .param("trips", trips)
-                .param("now", ts(now))
-                .update() == 1;
     }
 
     List<LoadedProduct> findByCard(UUID cardId) {

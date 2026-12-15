@@ -13,13 +13,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Publica os eventos gravados na outbox. A entrega é "pelo menos uma vez": se a aplicação cair
- * depois de publicar e antes de marcar o evento, ele é publicado de novo e o consumidor descarta.
+ * depois do ack do broker e antes de marcar o evento, ele é publicado de novo e o consumidor descarta.
+ *
+ * <p>Na primeira falha o lote é interrompido: quase sempre o broker está indisponível, e continuar
+ * só acumularia timeouts. Os eventos ficam pendentes e são publicados quando o broker voltar.
  */
 @Component
 public class OutboxRelay {
-
-    /** Depois disso o evento para de ser publicado e precisa de investigação (handler com defeito). */
-    static final int MAX_PUBLISH_ATTEMPTS = 10;
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
 
@@ -46,18 +46,19 @@ public class OutboxRelay {
     /** @return quantidade de eventos publicados neste lote */
     public int relayBatch() {
         Integer published = transaction.execute(status -> {
-            List<OutboxEvent> events = outbox.lockUnpublished(batchSize, MAX_PUBLISH_ATTEMPTS);
+            List<OutboxEvent> events = outbox.lockUnpublished(batchSize);
             int ok = 0;
             for (OutboxEvent event : events) {
                 try {
                     publisher.publish(event);
-                    outbox.markPublished(event.id(), clock.instant());
-                    ok++;
                 } catch (RuntimeException e) {
-                    log.error("Falha ao publicar evento id={} type={} eventId={}",
-                            event.id(), event.eventType(), event.eventId(), e);
+                    log.warn("Falha ao publicar evento id={} type={} eventId={} pendentes_no_lote={}: {}",
+                            event.id(), event.eventType(), event.eventId(), events.size() - ok, e.getMessage());
                     outbox.markFailed(event.id(), e.toString());
+                    break;
                 }
+                outbox.markPublished(event.id(), clock.instant());
+                ok++;
             }
             return ok;
         });

@@ -5,16 +5,12 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("transitflow")
-public record TransitFlowProperties(Outbox outbox, Loading loading, CardSystem cardSystem, Workers workers) {
+public record TransitFlowProperties(Outbox outbox, Workers workers) {
 
-    public record Outbox(Duration pollInterval, int batchSize) {
-    }
-
-    public record Loading(int maxAttempts, Duration retryBaseDelay, Duration retryMaxDelay,
-                          Duration retryPollInterval, int retryBatchSize) {
-    }
-
-    public record CardSystem(double failureRate) {
+    /**
+     * @param confirmTimeout tempo máximo de espera pela confirmação do broker para cada evento
+     */
+    public record Outbox(Duration pollInterval, int batchSize, Duration confirmTimeout) {
     }
 
     public record Workers(boolean enabled) {
