@@ -10,10 +10,12 @@ Todos os dados, empresas, preços e regras são fictícios.
 
 ```mermaid
 flowchart LR
-  KC[Keycloak] -.->|JWT| P[Passageiro]
-  P -->|POST /purchases<br/>Bearer + Idempotency-Key| API[API]
-  SIM[Simulador de pagamentos] -->|callback| API
-  SUP[Suporte] -->|reprocessa com auditoria| API
+  P[Passageiro] --> PORTAL[Portal React]
+  SUP[Suporte] -->|reprocessa com auditoria| PORTAL
+  PORTAL -.->|login PKCE| KC[Keycloak]
+  PORTAL -->|Bearer + Idempotency-Key| API[API]
+  PORTAL -->|paga| SIM[Simulador de pagamentos]
+  SIM -->|callback| API
   API --> DB[(PostgreSQL)]
   API -->|outbox + publisher confirms| MQ{{RabbitMQ}}
   MQ -->|loading.requested| PROC[loading-processor]
@@ -38,16 +40,27 @@ flowchart LR
 | Mensagem inválida não trava a fila | 3 tentativas e fila de falhas ([ADR 0007](docs/adr/0007-falha-de-negocio-x-falha-tecnica.md)) | `LoadingConsumerIT`, [experimento 003](docs/experimentos/003-mensagem-invalida-dlq.md) |
 | Passageiro só vê o que é dele | JWT do Keycloak validado (emissor, audiência, expiração), perfil por rota e dono do recurso; recurso alheio responde `404` ([ADR 0008](docs/adr/0008-keycloak-e-autorizacao.md)) | `AuthorizationIT`, teste ponta a ponta |
 | Cada ator só faz o seu papel | Perfis `passenger`, `support`, `admin`, `payment-provider`; ator da auditoria vem do token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
+| Repetir a compra depois de falha de rede não cobra duas vezes | O portal cria a `Idempotency-Key` na primeira tentativa e a reaproveita | `BuyPage.test.tsx` |
+| Fluxo completo pelo navegador | Login no Keycloak, compra, pagamento na página do provedor e acompanhamento ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)) | Playwright no CI |
 | Dinheiro sem ponto flutuante | `NUMERIC(10,2)`, `BigDecimal`, JSON como string decimal | `PurchaseIdempotencyIT` |
 
-Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testcontainers. O CI também sobe o ambiente completo com Docker Compose e executa o fluxo de compra de ponta a ponta.
+Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testcontainers. O CI também sobe o ambiente completo com Docker Compose e executa o fluxo de compra de ponta a ponta, pelo navegador (Playwright) e pelo script de demonstração.
 
 ## Executar
 
-**Requisitos:** Docker e Python 3 (só para o script de demonstração). Java 25 é necessário apenas para rodar os testes fora do Docker.
+**Requisitos:** Docker. Python 3 só para o script de demonstração; Java 25 e Node 24 só para rodar os testes fora do Docker.
 
 ```bash
 docker compose up -d --build --wait
+```
+
+Abra http://localhost:5173, clique em **Entrar** e use um dos usuários de desenvolvimento ([infra/keycloak](infra/keycloak/README.md)): `ana` ou `bruno` (passageiros) e `carla` (suporte). Emita um cartão, compre um título, confirme ou recuse na página do provedor simulado e acompanhe o carregamento.
+
+![Compra concluída no portal](docs/img/portal-compra.png)
+
+O mesmo fluxo pela linha de comando, com callback repetido:
+
+```bash
 python scripts/demo.py --duplicate-callback
 ```
 
@@ -88,10 +101,12 @@ compra=COMPLETED carregamento=COMPLETED tentativas=3
 
 | Serviço | Endereço |
 |---|---|
+| Portal | http://localhost:5173 |
 | API | http://localhost:8080 |
 | loading-processor (health) | http://localhost:8081/actuator/health |
 | Painel do RabbitMQ | http://localhost:15672 (`transitflow` / `transitflow`) |
 | Keycloak | http://localhost:8180 (usuários de desenvolvimento em [infra/keycloak](infra/keycloak/README.md)) |
+| Simulador de pagamentos | http://localhost:8090 |
 
 Remover o ambiente, incluindo os volumes:
 
@@ -112,11 +127,14 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 
 | Em uso | Próximas fases |
 |---|---|
-| Java 25, Spring Boot 4, `JdbcClient` | React + TypeScript |
-| PostgreSQL 17, Flyway | GitLab CI, Terraform + Azure |
-| RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | Kubernetes + Helm |
-| Testcontainers, JUnit 5, Awaitility | OpenTelemetry, Prometheus, Grafana, Loki, Jaeger |
+| Java 25, Spring Boot 4, `JdbcClient` | GitLab CI, Terraform + Azure |
+| PostgreSQL 17, Flyway | Kubernetes + Helm |
+| RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | OpenTelemetry, Prometheus, Grafana, Loki, Jaeger |
+| Testcontainers, JUnit 5, Awaitility | |
 | Keycloak 26, Spring Security (resource server JWT) | |
+| React 19 + TypeScript, Vite, oidc-client-ts, nginx | |
+| Vitest, Testing Library, Playwright | |
+| Python (simulador de pagamentos, script de demonstração) | |
 | Docker Compose, GitHub Actions | |
 
 Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap](docs/roadmap.md).
@@ -136,6 +154,8 @@ Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap
 ```text
 apps/api/                API principal (monólito modular, dona do esquema)
 apps/loading-processor/  consumidor do RabbitMQ e processamento de carregamentos
+apps/portal/             portal web (React + TypeScript), servido por nginx
+apps/payment-simulator/  página de pagamento do provedor simulado (Python)
 docs/                    produto, regras, arquitetura, ADRs, experimentos
 infra/keycloak/          realm de desenvolvimento (perfis, clientes e usuários fictícios)
 scripts/                 demonstração e simulação do provedor de pagamentos
@@ -146,6 +166,7 @@ docker-compose.yml
 
 - O cliente `transitflow-cli` usa *password grant* só para os scripts locais; usuários, senhas e segredos do realm são de desenvolvimento.
 - Um token continua válido até expirar (5 minutos) mesmo se o usuário for desativado.
+- O portal guarda o token no `sessionStorage` da aba; um BFF com cookie de sessão seria mais seguro para um produto real ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)).
 - API e processador compartilham o banco ([ADR 0006](docs/adr/0006-rabbitmq-e-processador-separado.md)); mudanças de esquema precisam ser compatíveis com a versão anterior do processador.
 - Ainda não há ferramenta para reenviar mensagens da DLQ; hoje isso é feito pelo painel do RabbitMQ.
 - As tabelas `outbox_event` e `processed_event` ainda não têm rotina de limpeza.

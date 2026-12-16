@@ -11,7 +11,7 @@
 
 | Cliente | Tipo | Uso |
 |---|---|---|
-| `transitflow-portal` | público, Authorization Code + PKCE | portal web (fase 7) |
+| `transitflow-portal` | público, Authorization Code + PKCE | portal web (`apps/portal`) |
 | `transitflow-cli` | público, password grant | `scripts/demo.py` e testes locais; não existe fora do desenvolvimento |
 | `payment-simulator` | confidencial, client credentials | callbacks do simulador de pagamentos |
 

@@ -10,18 +10,20 @@ A arquitetura final é construída por etapas. A tabela mostra o que já existe 
 | **Processador de carregamentos** (`apps/loading-processor`) | Consumir `LoadingRequested`, carregar o título, novas tentativas | Implementado |
 | **RabbitMQ** | Transportar eventos; fila de falhas (DLQ) | Implementado |
 | **PostgreSQL** | Dados transacionais, outbox e auditoria | Implementado |
-| **Simulador de pagamentos** | Confirmar, recusar, atrasar e repetir respostas | Script Python (`scripts/demo.py`) |
+| **Simulador de pagamentos** (`apps/payment-simulator`) | Página de pagamento hospedada; envia o callback com token próprio | Implementado (Python). `scripts/demo.py` simula atrasos e callbacks repetidos |
 | **Keycloak** | Login, perfis e emissão de tokens ([ADR 0008](adr/0008-keycloak-e-autorizacao.md)) | Implementado |
-| **Portal web** | Telas do passageiro e do suporte | Fase 7 |
+| **Portal web** (`apps/portal`) | Telas do passageiro e do suporte ([ADR 0009](adr/0009-portal-spa-com-pkce.md)) | Implementado (React + TypeScript) |
 
 ```mermaid
 flowchart LR
-  KC[Keycloak] -.->|tokens JWT| P[Passageiro]
+  P[Passageiro] -->|navegador| PORTAL[Portal<br/>nginx + React]
+  PORTAL -.->|login PKCE| KC[Keycloak]
+  PORTAL -->|/api, Bearer +<br/>Idempotency-Key| API[API principal]
+  PORTAL -->|redireciona para pagar| SIM
   KC -.->|client credentials| SIM
-  P -->|POST /purchases<br/>Bearer + Idempotency-Key| API[API principal]
   API -.->|JWKS| KC
   SIM[Simulador de pagamentos] -->|callback| API
-  SUP[Suporte] -->|consulta e reprocessa| API
+  SUP[Suporte] -->|consulta e reprocessa| PORTAL
   API -->|compra, pagamento,<br/>carregamento, outbox| DB[(PostgreSQL)]
   API -->|relay da outbox<br/>publisher confirms| MQ{{RabbitMQ<br/>transitflow.events}}
   MQ -->|loading.requested| PROC[loading-processor]
