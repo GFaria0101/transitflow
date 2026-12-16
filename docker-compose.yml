@@ -33,9 +33,31 @@ services:
       timeout: 5s
       retries: 20
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Emissor fixo: tokens pedidos pelo host ou por outro contêiner têm o mesmo "iss"
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
   api:
     build: ./apps/api
     depends_on:
+      keycloak:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       rabbitmq:
@@ -44,6 +66,8 @@ services:
       SPRING_PROFILES_ACTIVE: local
       DB_URL: jdbc:postgresql://postgres:5432/transitflow
       RABBITMQ_HOST: rabbitmq
+      AUTH_ISSUER: http://localhost:8180/realms/transitflow
+      AUTH_JWK_SET_URI: http://keycloak:8080/realms/transitflow/protocol/openid-connect/certs
     ports:
       - "127.0.0.1:8080:8080"
 

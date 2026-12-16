@@ -1,0 +1,181 @@
+{
+  "realm": "transitflow",
+  "displayName": "TransitFlow (desenvolvimento)",
+  "enabled": true,
+  "sslRequired": "external",
+  "accessTokenLifespan": 300,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "passenger",
+        "description": "Passageiro: os próprios cartões e compras"
+      },
+      {
+        "name": "support",
+        "description": "Suporte: consulta compras e carregamentos e reprocessa falhas"
+      },
+      {
+        "name": "admin",
+        "description": "Administrador: catálogo"
+      },
+      {
+        "name": "payment-provider",
+        "description": "Provedor de pagamentos: envia callbacks"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "transitflow-portal",
+      "name": "Portal web",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-transitflow-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "transitflow-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "transitflow-cli",
+      "name": "Scripts e testes locais (somente desenvolvimento)",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "audience-transitflow-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "transitflow-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "payment-simulator",
+      "name": "Simulador de pagamentos",
+      "publicClient": false,
+      "secret": "payment-simulator-dev-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "audience-transitflow-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "transitflow-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ana",
+      "enabled": true,
+      "email": "ana@transitflow.test",
+      "emailVerified": true,
+      "firstName": "Ana",
+      "lastName": "Passageira",
+      "realmRoles": [
+        "passenger"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ana-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "bruno",
+      "enabled": true,
+      "email": "bruno@transitflow.test",
+      "emailVerified": true,
+      "firstName": "Bruno",
+      "lastName": "Passageiro",
+      "realmRoles": [
+        "passenger"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bruno-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "carla",
+      "enabled": true,
+      "email": "carla@transitflow.test",
+      "emailVerified": true,
+      "firstName": "Carla",
+      "lastName": "Suporte",
+      "realmRoles": [
+        "support"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "carla-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "diego",
+      "enabled": true,
+      "email": "diego@transitflow.test",
+      "emailVerified": true,
+      "firstName": "Diego",
+      "lastName": "Admin",
+      "realmRoles": [
+        "admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "diego-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "service-account-payment-simulator",
+      "enabled": true,
+      "serviceAccountClientId": "payment-simulator",
+      "realmRoles": [
+        "payment-provider"
+      ]
+    }
+  ]
+}
