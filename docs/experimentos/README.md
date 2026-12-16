@@ -41,6 +41,7 @@ O que mudar, e o ticket ou commit correspondente.
 | Sistema de cartões falha temporariamente | `LoadingConsumerIT` (processador) |
 | Falhas esgotadas e reprocessamento auditado | `LoadingConsumerIT` (processador) e `SupportReprocessIT` (API) |
 | Mensagem inválida vai para a DLQ | `LoadingConsumerIT` (processador) |
+| Usuário tenta consultar cartão de outra pessoa | `AuthorizationIT` (API) e `scripts/demo.py` no CI |
 
 ## Pendentes
 
@@ -49,5 +50,5 @@ O que mudar, e o ticket ou commit correspondente.
 | Consulta fica lenta | Diagnóstico com `EXPLAIN ANALYZE` e comparação |
 | Release com defeito | Rollback considerando compatibilidade do banco |
 | Banco precisa ser recuperado | Restauração de backup e tempo de recuperação |
-| Cartão de outra pessoa | Bloqueio pela autorização (fase 6) |
+
 | Muitas compras simultâneas | Capacidade e comportamento sob carga |

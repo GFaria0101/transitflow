@@ -40,11 +40,18 @@ stateDiagram-v2
 ## Idempotência da compra
 
 - Toda compra exige o cabeçalho `Idempotency-Key` (até 100 caracteres).
-- A chave é única na tabela `purchase`. A inserção usa `INSERT ... ON CONFLICT DO NOTHING`, então duas requisições simultâneas com a mesma chave criam no máximo uma compra.
+- A chave é única por comprador (`unique (buyer_id, idempotency_key)`): pertence ao cliente que a gerou, e duas pessoas podem usar o mesmo valor sem conflito. A inserção usa `INSERT ... ON CONFLICT DO NOTHING`, então duas requisições simultâneas com a mesma chave criam no máximo uma compra.
 - Junto com a chave é guardado um hash SHA-256 do pedido (cartão + produto).
   - Mesma chave e mesmo pedido: devolve a compra existente com `200` e `Idempotent-Replayed: true`.
   - Mesma chave e pedido diferente: `422 Unprocessable Content`.
 - A primeira criação devolve `201 Created`.
+
+## Acesso
+
+- O passageiro só vê e compra com os próprios cartões. Cartão ou compra de outra pessoa responde `404`.
+- O suporte consulta qualquer cartão e compra, mas não compra com o cartão de outra pessoa.
+- Só o provedor de pagamentos (perfil `payment-provider`) envia resultados de pagamento.
+- Só o administrador altera o catálogo; a mudança de preço vale para compras novas e fica na auditoria.
 
 ## Pagamento
 
@@ -75,7 +82,7 @@ A ordem de chegada dos callbacks não é garantida pelo simulador. A regra é: *
 ## Reprocessamento
 
 - Só carregamentos `FAILED` podem ser reprocessados.
-- O pedido exige um motivo e identifica o ator (cabeçalho `X-Actor` até a fase 6).
+- O pedido exige um motivo e o perfil `support`; o ator registrado é o usuário do token.
 - O reprocessamento zera as tentativas, agenda uma nova execução imediata e grava uma linha em `audit_entry`, tudo na mesma transação.
 
 ## Validade do título

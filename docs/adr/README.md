@@ -11,3 +11,4 @@ Formato: contexto, decisão, alternativas consideradas e consequências. Uma dec
 | [0005](0005-entrega-em-processo-antes-do-broker.md) | Entrega em processo antes do broker | Substituída por 0006 |
 | [0006](0006-rabbitmq-e-processador-separado.md) | RabbitMQ e processador de carregamentos separado | Aceita |
 | [0007](0007-falha-de-negocio-x-falha-tecnica.md) | Falha de negócio no banco, falha técnica na DLQ | Aceita |
+| [0008](0008-keycloak-e-autorizacao.md) | Keycloak e autorização na API | Aceita |

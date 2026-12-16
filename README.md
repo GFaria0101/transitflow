@@ -1,6 +1,6 @@
 # TransitFlow
 
-**Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional, RabbitMQ e recuperação de falhas.**
+**Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional, RabbitMQ, Keycloak e recuperação de falhas.**
 
 [![ci](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml/badge.svg)](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml)
 
@@ -10,7 +10,8 @@ Todos os dados, empresas, preços e regras são fictícios.
 
 ```mermaid
 flowchart LR
-  P[Passageiro] -->|POST /purchases<br/>Idempotency-Key| API[API]
+  KC[Keycloak] -.->|JWT| P[Passageiro]
+  P -->|POST /purchases<br/>Bearer + Idempotency-Key| API[API]
   SIM[Simulador de pagamentos] -->|callback| API
   SUP[Suporte] -->|reprocessa com auditoria| API
   API --> DB[(PostgreSQL)]
@@ -35,6 +36,8 @@ flowchart LR
 | Falhas temporárias são retentadas | Backoff exponencial com limite, `FOR UPDATE SKIP LOCKED` | `LoadingConsumerIT` |
 | Falhas esgotadas vão para o suporte | Estado `FAILED`, reprocessamento com motivo e auditoria | `LoadingConsumerIT`, `SupportReprocessIT` |
 | Mensagem inválida não trava a fila | 3 tentativas e fila de falhas ([ADR 0007](docs/adr/0007-falha-de-negocio-x-falha-tecnica.md)) | `LoadingConsumerIT`, [experimento 003](docs/experimentos/003-mensagem-invalida-dlq.md) |
+| Passageiro só vê o que é dele | JWT do Keycloak validado (emissor, audiência, expiração), perfil por rota e dono do recurso; recurso alheio responde `404` ([ADR 0008](docs/adr/0008-keycloak-e-autorizacao.md)) | `AuthorizationIT`, teste ponta a ponta |
+| Cada ator só faz o seu papel | Perfis `passenger`, `support`, `admin`, `payment-provider`; ator da auditoria vem do token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
 | Dinheiro sem ponto flutuante | `NUMERIC(10,2)`, `BigDecimal`, JSON como string decimal | `PurchaseIdempotencyIT` |
 
 Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testcontainers. O CI também sobe o ambiente completo com Docker Compose e executa o fluxo de compra de ponta a ponta.
@@ -48,9 +51,12 @@ docker compose up -d --build --wait
 python scripts/demo.py --duplicate-callback
 ```
 
-Saída resumida:
+Saída resumida (a passageira `ana` compra; o simulador confirma com o próprio token):
 
 ```text
+== Login de ana e emissão de cartão
+ana: cartão TF1000000002 (e33f0ddf-...)
+
 == Compra enviada duas vezes com a mesma Idempotency-Key
 1ª: HTTP 201 compra c828ec98-... PENDING_PAYMENT 40.00 EUR
 2ª: HTTP 200 compra c828ec98-... Idempotent-Replayed=true
@@ -61,6 +67,10 @@ callback 2: HTTP 200 {'outcome': 'DUPLICATE', 'paymentStatus': 'CONFIRMED'}
 
 == Acompanhando a compra
 compra=COMPLETED carregamento=COMPLETED tentativas=1
+
+== Autorização
+bruno consulta o cartão de ana: HTTP 404
+sem token: HTTP 401
 ```
 
 Para ver as novas tentativas, suba o processador com falhas simuladas no sistema de cartões:
@@ -81,6 +91,7 @@ compra=COMPLETED carregamento=COMPLETED tentativas=3
 | API | http://localhost:8080 |
 | loading-processor (health) | http://localhost:8081/actuator/health |
 | Painel do RabbitMQ | http://localhost:15672 (`transitflow` / `transitflow`) |
+| Keycloak | http://localhost:8180 (usuários de desenvolvimento em [infra/keycloak](infra/keycloak/README.md)) |
 
 Remover o ambiente, incluindo os volumes:
 
@@ -101,10 +112,11 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 
 | Em uso | Próximas fases |
 |---|---|
-| Java 25, Spring Boot 4, `JdbcClient` | Keycloak, React + TypeScript |
+| Java 25, Spring Boot 4, `JdbcClient` | React + TypeScript |
 | PostgreSQL 17, Flyway | GitLab CI, Terraform + Azure |
 | RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | Kubernetes + Helm |
 | Testcontainers, JUnit 5, Awaitility | OpenTelemetry, Prometheus, Grafana, Loki, Jaeger |
+| Keycloak 26, Spring Security (resource server JWT) | |
 | Docker Compose, GitHub Actions | |
 
 Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap](docs/roadmap.md).
@@ -125,13 +137,15 @@ Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap
 apps/api/                API principal (monólito modular, dona do esquema)
 apps/loading-processor/  consumidor do RabbitMQ e processamento de carregamentos
 docs/                    produto, regras, arquitetura, ADRs, experimentos
+infra/keycloak/          realm de desenvolvimento (perfis, clientes e usuários fictícios)
 scripts/                 demonstração e simulação do provedor de pagamentos
 docker-compose.yml
 ```
 
 ## Limitações conhecidas
 
-- Sem autenticação: até a fase 6, o ator do suporte vem de um cabeçalho e qualquer cliente pode consultar qualquer cartão.
+- O cliente `transitflow-cli` usa *password grant* só para os scripts locais; usuários, senhas e segredos do realm são de desenvolvimento.
+- Um token continua válido até expirar (5 minutos) mesmo se o usuário for desativado.
 - API e processador compartilham o banco ([ADR 0006](docs/adr/0006-rabbitmq-e-processador-separado.md)); mudanças de esquema precisam ser compatíveis com a versão anterior do processador.
 - Ainda não há ferramenta para reenviar mensagens da DLQ; hoje isso é feito pelo painel do RabbitMQ.
 - As tabelas `outbox_event` e `processed_event` ainda não têm rotina de limpeza.

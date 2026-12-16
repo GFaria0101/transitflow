@@ -11,12 +11,15 @@ A arquitetura final é construída por etapas. A tabela mostra o que já existe 
 | **RabbitMQ** | Transportar eventos; fila de falhas (DLQ) | Implementado |
 | **PostgreSQL** | Dados transacionais, outbox e auditoria | Implementado |
 | **Simulador de pagamentos** | Confirmar, recusar, atrasar e repetir respostas | Script Python (`scripts/demo.py`) |
-| **Keycloak** | Login e perfis | Fase 6 |
+| **Keycloak** | Login, perfis e emissão de tokens ([ADR 0008](adr/0008-keycloak-e-autorizacao.md)) | Implementado |
 | **Portal web** | Telas do passageiro e do suporte | Fase 7 |
 
 ```mermaid
 flowchart LR
-  P[Passageiro] -->|POST /purchases<br/>Idempotency-Key| API[API principal]
+  KC[Keycloak] -.->|tokens JWT| P[Passageiro]
+  KC -.->|client credentials| SIM
+  P -->|POST /purchases<br/>Bearer + Idempotency-Key| API[API principal]
+  API -.->|JWKS| KC
   SIM[Simulador de pagamentos] -->|callback| API
   SUP[Suporte] -->|consulta e reprocessa| API
   API -->|compra, pagamento,<br/>carregamento, outbox| DB[(PostgreSQL)]
@@ -64,7 +67,8 @@ A API é um monólito modular. Cada pacote em `dev.transitflow` é um módulo; m
 
 | Pacote (API) | Conteúdo |
 |---|---|
-| `user` | Cadastro mínimo do usuário (até a entrada do Keycloak) |
+| `user` | Usuário criado no primeiro acesso a partir do token (`/api/v1/me`) |
+| `security` | Validação do JWT, perfis por rota e usuário atual |
 | `card` | Cartões virtuais e consulta dos títulos carregados |
 | `catalog` | Produtos e preços |
 | `purchase` | Criação idempotente e consulta de compras |

@@ -7,7 +7,7 @@
 | 3. API e banco | Cartões, catálogo e compras, com migrações | Criar e consultar compras com testes passando | Concluída |
 | 4. Integridade | Idempotência, restrições e testes concorrentes | Repetições e concorrência sem duplicidades | Concluída |
 | 5. Carregamentos | Broker, outbox, consumidor e falhas | Compra confirmada resulta em um único carregamento | Concluída (RabbitMQ, `loading-processor`, DLQ, [experimentos](experimentos/)) |
-| 6. Identidade | Keycloak, perfis e autorização | Passageiro e suporte só acessam o permitido | Pendente |
+| 6. Identidade | Keycloak, perfis e autorização | Passageiro e suporte só acessam o permitido | Concluída ([ADR 0008](adr/0008-keycloak-e-autorizacao.md)) |
 | 7. Portal | Telas essenciais (React + TypeScript) | Demonstrar o fluxo sem Postman | Pendente |
 | 8. Entrega | Pipeline de testes, imagens e implantação | Alteração validada segue pelo pipeline | Parcial: CI com testes das duas aplicações e teste ponta a ponta |
 | 9. Observabilidade | Métricas, logs, traces e dashboards | Localizar uma compra em todos os componentes | Pendente |
@@ -21,7 +21,7 @@ Uma compra fictícia funcionando localmente, com banco, testes e prevenção de 
 
 ## Próximos passos
 
-- Fase 6: Keycloak, com perfis de passageiro e suporte; o passageiro só consulta os próprios cartões.
+- Fase 7: portal em React + TypeScript com login pelo Keycloak (Authorization Code + PKCE, cliente `transitflow-portal` já criado).
 - Ferramenta de suporte para inspecionar e reenviar mensagens da DLQ, com auditoria.
 - Consulta do suporte para "compras pagas sem carregamento há mais de N minutos" (indicador de negócio).
 - Limpeza periódica de `outbox_event` e `processed_event`.

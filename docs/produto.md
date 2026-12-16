@@ -42,7 +42,7 @@ Detalhadas em [regras-de-negocio.md](regras-de-negocio.md). Em resumo:
 ## Limites da primeira versão
 
 - Sem dinheiro real, sem integração com meios de pagamento e sem cartões físicos.
-- Sem autenticação até a fase 6; até lá o ator do suporte é informado num cabeçalho.
+- Identidades e senhas do Keycloak são de desenvolvimento; não há cadastro de passageiros pela API.
 - O processador de carregamentos compartilha o banco com a API ([ADR 0006](adr/0006-rabbitmq-e-processador-separado.md)).
 
 ## Cenários principais
