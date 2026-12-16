@@ -26,23 +26,72 @@ jobs:
       - name: Testes unitários e de integração
         run: ./mvnw -B verify
 
-  e2e:
-    name: ponta a ponta (docker compose)
-    needs: test
+  portal:
+    name: test (portal)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/portal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/portal/package-lock.json
+      - run: npm ci
+      - name: Tipos
+        run: npm run typecheck
+      - name: Testes de componentes
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  payment-simulator:
+    name: test (payment-simulator)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m unittest discover -s apps/payment-simulator/tests -v
+
+  e2e:
+    name: ponta a ponta (docker compose)
+    needs: [test, portal, payment-simulator]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/portal/package-lock.json
       - name: Subir o ambiente
         run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Portal no navegador (Playwright)
+        working-directory: apps/portal
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
       - name: Compra com callback duplicado
         run: python3 scripts/demo.py --duplicate-callback --timeout 60
       - name: Compra com falhas temporárias no sistema de cartões
         run: |
           CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --wait loading-processor
           python3 scripts/demo.py --product SINGLE_TRIP --timeout 120
+      - name: Relatório do Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/portal/playwright-report
+          retention-days: 7
       - name: Logs
         if: always()
-        run: docker compose logs --no-color api loading-processor | tail -n 300
+        run: docker compose logs --no-color api loading-processor payment-simulator | tail -n 300
       - name: Derrubar o ambiente
         if: always()
         run: docker compose down -v

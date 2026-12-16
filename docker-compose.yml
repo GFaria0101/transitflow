@@ -85,6 +85,26 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
 
+  payment-simulator:
+    build: ./apps/payment-simulator
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      API_URL: http://api:8080
+      TOKEN_URL: http://keycloak:8080/realms/transitflow/protocol/openid-connect/token
+      ALLOWED_RETURN_ORIGINS: http://localhost:5173
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  portal:
+    build: ./apps/portal
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:8080"
+
 volumes:
   pgdata:
   rabbitdata:
