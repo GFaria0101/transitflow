@@ -55,11 +55,11 @@ abstract class ProcessorIntegrationTest {
         jdbc.sql("insert into card values (:id, 'TF' || nextval('card_number_seq'), :owner, 'ACTIVE', now())")
                 .param("id", card).param("owner", user).update();
         jdbc.sql("""
-                        insert into purchase (id, idempotency_key, request_hash, card_id, product_id, amount, currency,
+                        insert into purchase (id, buyer_id, idempotency_key, request_hash, card_id, product_id, amount, currency,
                                               status, created_at, updated_at)
-                        select :id, :key, repeat('0', 64), :card, p.id, p.price, p.currency, 'PAID', now(), now()
+                        select :id, :buyer, :key, repeat('0', 64), :card, p.id, p.price, p.currency, 'PAID', now(), now()
                         from product p where p.code = :code""")
-                .param("id", purchase).param("key", UUID.randomUUID().toString()).param("card", card)
+                .param("id", purchase).param("buyer", user).param("key", UUID.randomUUID().toString()).param("card", card)
                 .param("code", productCode).update();
         jdbc.sql("""
                         insert into payment values (gen_random_uuid(), :purchase, :ref, 'CONFIRMED', now(), now())""")

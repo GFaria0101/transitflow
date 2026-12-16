@@ -23,27 +23,26 @@ class SupportReprocessIT extends IntegrationTest {
         UUID loadingId = loadingId(purchase[0]);
         simulateExhaustedRetries(loadingId, purchase[0]);
 
-        List<Map<String, Object>> failed = http.get().uri("/api/v1/support/loadings?status=FAILED&limit=200")
+        List<Map<String, Object>> failed = support().get().uri("/api/v1/support/loadings?status=FAILED&limit=200")
                 .retrieve().body(LIST);
         assertThat(failed).extracting(l -> l.get("id")).contains(loadingId.toString());
 
-        // Sem ator identificado o reprocessamento é recusado
-        ResponseEntity<Map<String, Object>> anonymous = http.post()
+        // O passageiro não reprocessa, nem o da própria compra
+        ResponseEntity<Map<String, Object>> byPassenger = http.post()
                 .uri("/api/v1/support/loadings/{id}/reprocess", loadingId)
                 .body(Map.of("reason", "sistema de cartões normalizado"))
                 .retrieve().toEntity(JSON);
-        assertThat(anonymous.getStatusCode().value()).isEqualTo(400);
+        assertThat(byPassenger.getStatusCode().value()).isEqualTo(403);
 
-        ResponseEntity<Map<String, Object>> reprocess = http.post()
+        ResponseEntity<Map<String, Object>> reprocess = support().post()
                 .uri("/api/v1/support/loadings/{id}/reprocess", loadingId)
-                .header("X-Actor", "suporte.ana")
                 .body(Map.of("reason", "sistema de cartões normalizado"))
                 .retrieve().toEntity(JSON);
 
         assertThat(reprocess.getStatusCode().value()).isEqualTo(200);
         assertThat(reprocess.getBody()).containsEntry("status", "RETRY_SCHEDULED").containsEntry("attempts", 0);
         assertThat(purchaseStatus(purchase[0])).isEqualTo("PAID");
-        List<Map<String, Object>> audit = http.get().uri("/api/v1/support/audit?referenceId={id}", loadingId)
+        List<Map<String, Object>> audit = support().get().uri("/api/v1/support/audit?referenceId={id}", loadingId)
                 .retrieve().body(LIST);
         assertThat(audit).singleElement().satisfies(entry -> assertThat(entry)
                 .containsEntry("actor", "suporte.ana")
@@ -56,9 +55,8 @@ class SupportReprocessIT extends IntegrationTest {
         String[] purchase = newPurchase(newCard(), "SINGLE_TRIP");
         callback(UUID.randomUUID(), purchase[1], "CONFIRMED");
 
-        ResponseEntity<Map<String, Object>> response = http.post()
+        ResponseEntity<Map<String, Object>> response = support().post()
                 .uri("/api/v1/support/loadings/{id}/reprocess", loadingId(purchase[0]))
-                .header("X-Actor", "suporte.ana")
                 .body(Map.of("reason", "teste"))
                 .retrieve().toEntity(JSON);
 

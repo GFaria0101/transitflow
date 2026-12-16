@@ -16,11 +16,12 @@ import org.springframework.stereotype.Repository;
 class PurchaseQueries {
 
     private static final String SELECT = """
-            select p.id, p.card_id, pr.code, p.amount, p.currency, p.status, p.created_at, p.updated_at,
+            select p.id, p.card_id, c.owner_id, pr.code, p.amount, p.currency, p.status, p.created_at, p.updated_at,
                    pay.provider_reference, pay.status as payment_status,
                    l.id as loading_id, l.status as loading_status, l.attempts, l.last_error,
                    l.next_attempt_at, l.completed_at
             from purchase p
+            join card c on c.id = p.card_id
             join product pr on pr.id = p.product_id
             join payment pay on pay.purchase_id = p.id
             left join loading l on l.purchase_id = p.id
@@ -52,7 +53,7 @@ class PurchaseQueries {
         PurchaseView.LoadingInfo loading = loadingId == null ? null : new PurchaseView.LoadingInfo(
                 loadingId, rs.getString("loading_status"), rs.getInt("attempts"), rs.getString("last_error"),
                 instant(rs, "next_attempt_at"), instant(rs, "completed_at"));
-        return new PurchaseView(uuid(rs, "id"), uuid(rs, "card_id"), rs.getString("code"),
+        return new PurchaseView(uuid(rs, "id"), uuid(rs, "card_id"), uuid(rs, "owner_id"), rs.getString("code"),
                 rs.getBigDecimal("amount"), rs.getString("currency"),
                 PurchaseStatus.valueOf(rs.getString("status")),
                 instant(rs, "created_at"), instant(rs, "updated_at"),

@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import dev.transitflow.audit.AuditEntry;
 import dev.transitflow.audit.AuditRepository;
+import dev.transitflow.security.CurrentUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -13,14 +14,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Funções do operador de suporte. Até a fase 6, o ator vem do cabeçalho {@code X-Actor};
- * depois passa a vir do token, com o perfil de suporte exigido.
+ * Funções do operador de suporte (perfil {@code support}, exigido em {@code SecurityConfig}).
+ * O ator registrado na auditoria é o {@code preferred_username} do token.
  */
 @RestController
 @RequestMapping("/api/v1/support")
@@ -45,9 +45,8 @@ class SupportController {
 
     @PostMapping("/loadings/{loadingId}/reprocess")
     Loading reprocess(@PathVariable UUID loadingId,
-                      @RequestHeader("X-Actor") @NotBlank @Size(max = 100) String actor,
-                      @Valid @RequestBody ReprocessRequest request) {
-        return service.reprocess(loadingId, actor, request.reason());
+                      @Valid @RequestBody ReprocessRequest request, CurrentUser user) {
+        return service.reprocess(loadingId, user.username(), request.reason());
     }
 
     @GetMapping("/audit")

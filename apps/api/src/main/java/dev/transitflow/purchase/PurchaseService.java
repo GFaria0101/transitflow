@@ -10,11 +10,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 import dev.transitflow.card.Card;
-import dev.transitflow.card.CardRepository;
+import dev.transitflow.card.CardAccess;
 import dev.transitflow.card.CardStatus;
 import dev.transitflow.catalog.Product;
 import dev.transitflow.catalog.ProductRepository;
 import dev.transitflow.payment.PaymentRepository;
+import dev.transitflow.security.CurrentUser;
 import dev.transitflow.shared.ApiException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,12 +25,12 @@ class PurchaseService {
 
     private final PurchaseRepository purchases;
     private final PurchaseQueries queries;
-    private final CardRepository cards;
+    private final CardAccess cards;
     private final ProductRepository products;
     private final PaymentRepository payments;
     private final Clock clock;
 
-    PurchaseService(PurchaseRepository purchases, PurchaseQueries queries, CardRepository cards,
+    PurchaseService(PurchaseRepository purchases, PurchaseQueries queries, CardAccess cards,
                     ProductRepository products, PaymentRepository payments, Clock clock) {
         this.purchases = purchases;
         this.queries = queries;
@@ -40,15 +41,15 @@ class PurchaseService {
     }
 
     @Transactional
-    public CreateResult create(String idempotencyKey, UUID cardId, String productCode) {
+    public CreateResult create(CurrentUser buyer, String idempotencyKey, UUID cardId, String productCode) {
         String requestHash = requestHash(cardId, productCode);
 
-        Optional<Purchase> existing = purchases.findByIdempotencyKey(idempotencyKey);
+        Optional<Purchase> existing = purchases.findByIdempotencyKey(buyer.id(), idempotencyKey);
         if (existing.isPresent()) {
             return replay(existing.get(), requestHash);
         }
 
-        Card card = cards.findById(cardId).orElseThrow(() -> ApiException.notFound("Cartão", cardId));
+        Card card = cards.ownedCard(cardId, buyer);
         if (card.status() != CardStatus.ACTIVE) {
             throw ApiException.unprocessable("CARD_NOT_ACTIVE", "O cartão " + card.number() + " não está ativo");
         }
@@ -57,12 +58,12 @@ class PurchaseService {
                 .orElseThrow(() -> ApiException.notFound("Produto", productCode));
 
         Instant now = clock.instant();
-        Optional<UUID> inserted = purchases.insertIfAbsent(idempotencyKey, requestHash, cardId, product.id(),
+        Optional<UUID> inserted = purchases.insertIfAbsent(buyer.id(), idempotencyKey, requestHash, cardId, product.id(),
                 product.price(), product.currency(), now);
 
         if (inserted.isEmpty()) {
             // Outra requisição com a mesma chave foi confirmada entre a leitura e a inserção.
-            Purchase winner = purchases.findByIdempotencyKey(idempotencyKey).orElseThrow();
+            Purchase winner = purchases.findByIdempotencyKey(buyer.id(), idempotencyKey).orElseThrow();
             return replay(winner, requestHash);
         }
 

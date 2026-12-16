@@ -41,6 +41,10 @@ management:
           include: readinessState,db
 
 transitflow:
+  security:
+    issuer: ${AUTH_ISSUER:http://localhost:8180/realms/transitflow}
+    jwk-set-uri: ${AUTH_JWK_SET_URI:http://localhost:8180/realms/transitflow/protocol/openid-connect/certs}
+    audience: transitflow-api
   outbox:
     poll-interval: 500ms
     batch-size: 50

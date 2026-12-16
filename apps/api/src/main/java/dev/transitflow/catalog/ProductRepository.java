@@ -3,6 +3,7 @@ package dev.transitflow.catalog;
 import static dev.transitflow.shared.Jdbc.nullableInt;
 import static dev.transitflow.shared.Jdbc.uuid;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
@@ -41,6 +42,14 @@ public class ProductRepository {
                 .param("id", id)
                 .query(ProductRepository::map)
                 .optional();
+    }
+
+    void update(UUID id, BigDecimal price, boolean active) {
+        jdbc.sql("update product set price = :price, active = :active where id = :id")
+                .param("id", id)
+                .param("price", price)
+                .param("active", active)
+                .update();
     }
 
     private static Product map(ResultSet rs, int row) throws SQLException {

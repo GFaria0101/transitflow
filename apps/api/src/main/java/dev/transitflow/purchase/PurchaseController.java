@@ -4,6 +4,8 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
+import dev.transitflow.card.CardAccess;
+import dev.transitflow.security.CurrentUser;
 import dev.transitflow.shared.ApiException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -27,16 +29,19 @@ class PurchaseController {
 
     private final PurchaseService service;
     private final PurchaseQueries queries;
+    private final CardAccess cards;
 
-    PurchaseController(PurchaseService service, PurchaseQueries queries) {
+    PurchaseController(PurchaseService service, PurchaseQueries queries, CardAccess cards) {
         this.service = service;
         this.queries = queries;
+        this.cards = cards;
     }
 
     @PostMapping("/api/v1/purchases")
     ResponseEntity<PurchaseView> create(@RequestHeader(IDEMPOTENCY_KEY) @NotBlank @Size(max = 100) String key,
-                                        @Valid @RequestBody CreatePurchaseRequest request) {
-        PurchaseService.CreateResult result = service.create(key, request.cardId(), request.productCode());
+                                        @Valid @RequestBody CreatePurchaseRequest request,
+                                        CurrentUser user) {
+        PurchaseService.CreateResult result = service.create(user, key, request.cardId(), request.productCode());
         if (result.replayed()) {
             return ResponseEntity.ok().header(REPLAYED, "true").body(result.purchase());
         }
@@ -45,12 +50,15 @@ class PurchaseController {
     }
 
     @GetMapping("/api/v1/purchases/{purchaseId}")
-    PurchaseView get(@PathVariable UUID purchaseId) {
-        return queries.findById(purchaseId).orElseThrow(() -> ApiException.notFound("Compra", purchaseId));
+    PurchaseView get(@PathVariable UUID purchaseId, CurrentUser user) {
+        return queries.findById(purchaseId)
+                .filter(purchase -> user.canSee(purchase.ownerId()))
+                .orElseThrow(() -> ApiException.notFound("Compra", purchaseId));
     }
 
     @GetMapping("/api/v1/cards/{cardId}/purchases")
-    List<PurchaseView> history(@PathVariable UUID cardId) {
+    List<PurchaseView> history(@PathVariable UUID cardId, CurrentUser user) {
+        cards.visibleCard(cardId, user);
         return queries.findByCard(cardId, 50);
     }
 

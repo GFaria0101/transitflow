@@ -30,17 +30,18 @@ public class PurchaseRepository {
      * Insere a compra se a chave de idempotência ainda não existir. Com {@code ON CONFLICT DO NOTHING},
      * uma requisição concorrente com a mesma chave espera a primeira transação e não insere nada.
      */
-    Optional<UUID> insertIfAbsent(String idempotencyKey, String requestHash, UUID cardId, UUID productId,
+    Optional<UUID> insertIfAbsent(UUID buyerId, String idempotencyKey, String requestHash, UUID cardId, UUID productId,
                                   BigDecimal amount, String currency, Instant now) {
         return jdbc.sql("""
-                        insert into purchase (id, idempotency_key, request_hash, card_id, product_id,
+                        insert into purchase (id, buyer_id, idempotency_key, request_hash, card_id, product_id,
                                               amount, currency, status, created_at, updated_at)
-                        values (:id, :key, :hash, :cardId, :productId, :amount, :currency,
+                        values (:id, :buyerId, :key, :hash, :cardId, :productId, :amount, :currency,
                                 'PENDING_PAYMENT', :now, :now)
-                        on conflict (idempotency_key) do nothing
+                        on conflict (buyer_id, idempotency_key) do nothing
                         returning id
                         """)
                 .param("id", UUID.randomUUID())
+                .param("buyerId", buyerId)
                 .param("key", idempotencyKey)
                 .param("hash", requestHash)
                 .param("cardId", cardId)
@@ -52,8 +53,9 @@ public class PurchaseRepository {
                 .optional();
     }
 
-    Optional<Purchase> findByIdempotencyKey(String key) {
-        return jdbc.sql("select " + COLUMNS + " from purchase where idempotency_key = :key")
+    Optional<Purchase> findByIdempotencyKey(UUID buyerId, String key) {
+        return jdbc.sql("select " + COLUMNS + " from purchase where buyer_id = :buyerId and idempotency_key = :key")
+                .param("buyerId", buyerId)
                 .param("key", key)
                 .query(PurchaseRepository::map)
                 .optional();

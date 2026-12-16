@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -21,9 +22,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.client.RestClient;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "transitflow.outbox.poll-interval=100ms"
+        "transitflow.outbox.poll-interval=100ms",
+        "transitflow.security.issuer=" + TestTokens.ISSUER
 })
-@Import(TestcontainersConfig.class)
+@Import({TestcontainersConfig.class, TestSecurityConfig.class})
 public abstract class IntegrationTest {
 
     protected static final ParameterizedTypeReference<Map<String, Object>> JSON = new ParameterizedTypeReference<>() {
@@ -38,36 +40,68 @@ public abstract class IntegrationTest {
     @Autowired
     protected RabbitTemplate rabbit;
 
+    /** Cliente autenticado como um passageiro novo, criado para cada teste. */
     protected RestClient http;
 
     @BeforeEach
     void setUpClient() {
-        http = RestClient.builder()
-                .baseUrl("http://localhost:" + port)
-                .defaultStatusHandler(status -> true, (request, response) -> {
-                })
-                .build();
+        http = passenger();
     }
 
-    protected UUID newUser() {
-        String externalId = "user-" + UUID.randomUUID();
-        ResponseEntity<Map<String, Object>> response = http.post().uri("/api/v1/users")
-                .body(Map.of("externalId", externalId, "displayName", "Teste"))
-                .retrieve().toEntity(JSON);
-        assertThat(response.getStatusCode().value()).isEqualTo(201);
-        return UUID.fromString((String) response.getBody().get("id"));
+    protected RestClient anonymous() {
+        return client(null);
+    }
+
+    protected RestClient passenger() {
+        String id = UUID.randomUUID().toString();
+        return as(TestTokens.issue(id, "passageiro-" + id.substring(0, 8), List.of("passenger")));
+    }
+
+    protected RestClient support() {
+        return as(TestTokens.issue(UUID.randomUUID().toString(), "suporte.ana", List.of("support")));
+    }
+
+    protected RestClient admin() {
+        return as(TestTokens.issue(UUID.randomUUID().toString(), "admin.davi", List.of("admin")));
+    }
+
+    protected RestClient paymentProvider() {
+        return as(TestTokens.issue(UUID.randomUUID().toString(), "service-account-payment-simulator",
+                List.of("payment-provider")));
+    }
+
+    protected RestClient as(String token) {
+        return client(token);
+    }
+
+    private RestClient client(String token) {
+        RestClient.Builder builder = RestClient.builder()
+                .baseUrl("http://localhost:" + port)
+                .defaultStatusHandler(status -> true, (request, response) -> {
+                });
+        if (token != null) {
+            builder.defaultHeader("Authorization", "Bearer " + token);
+        }
+        return builder.build();
     }
 
     protected UUID newCard() {
-        UUID userId = newUser();
-        ResponseEntity<Map<String, Object>> response = http.post().uri("/api/v1/users/{id}/cards", userId)
-                .retrieve().toEntity(JSON);
+        return newCard(http);
+    }
+
+    protected UUID newCard(RestClient owner) {
+        ResponseEntity<Map<String, Object>> response = owner.post().uri("/api/v1/me/cards").retrieve().toEntity(JSON);
         assertThat(response.getStatusCode().value()).isEqualTo(201);
         return UUID.fromString((String) response.getBody().get("id"));
     }
 
     protected ResponseEntity<Map<String, Object>> purchase(String key, UUID cardId, String productCode) {
-        return http.post().uri("/api/v1/purchases")
+        return purchase(http, key, cardId, productCode);
+    }
+
+    protected ResponseEntity<Map<String, Object>> purchase(RestClient buyer, String key, UUID cardId,
+                                                           String productCode) {
+        return buyer.post().uri("/api/v1/purchases")
                 .header("Idempotency-Key", key)
                 .body(Map.of("cardId", cardId.toString(), "productCode", productCode))
                 .retrieve().toEntity(JSON);
@@ -83,7 +117,7 @@ public abstract class IntegrationTest {
     }
 
     protected ResponseEntity<Map<String, Object>> callback(UUID eventId, String reference, String result) {
-        return http.post().uri("/api/v1/payment-provider/callbacks")
+        return paymentProvider().post().uri("/api/v1/payment-provider/callbacks")
                 .body(Map.of("eventId", eventId.toString(), "providerReference", reference, "result", result))
                 .retrieve().toEntity(JSON);
     }
