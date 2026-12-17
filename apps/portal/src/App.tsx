@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import { useAuth } from "./auth/AuthContext";
+import { config } from "./config";
 import type { Role } from "./auth/roles";
 import { Loading } from "./components/ui";
 import { BuyPage } from "./pages/BuyPage";
@@ -32,6 +33,7 @@ export function App() {
           <Route path="*" element={<p>Página não encontrada. <Link to="/">Voltar ao início</Link></p>} />
         </Routes>
       </main>
+      <footer className="footer muted">TransitFlow {config.version}</footer>
     </>
   );
 }

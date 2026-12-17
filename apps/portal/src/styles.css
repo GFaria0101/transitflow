@@ -126,3 +126,4 @@ tr:last-child td { border-bottom: none; }
   .topbar { flex-wrap: wrap; gap: 12px; }
   table { display: block; overflow-x: auto; }
 }
+.footer { max-width: 960px; margin: 0 auto; padding: 0 20px 24px; font-size: 0.8rem; }

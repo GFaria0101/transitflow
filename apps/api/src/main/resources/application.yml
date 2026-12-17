@@ -26,11 +26,19 @@ spring:
 server:
   shutdown: graceful
 
+info:
+  app:
+    name: transitflow-api
+    version: ${APP_VERSION:dev}
+
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+  info:
+    env:
+      enabled: true
   endpoint:
     health:
       probes:

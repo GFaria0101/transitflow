@@ -1,4 +1,9 @@
+# syntax=docker/dockerfile:1
 FROM python:3.14-alpine
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="transitflow-payment-simulator" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.source="https://github.com/GFaria0101/transitflow"
 WORKDIR /app
 COPY simulator.py .
 RUN adduser -D -H simulator

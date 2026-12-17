@@ -28,11 +28,19 @@ server:
   port: 8081
   shutdown: graceful
 
+info:
+  app:
+    name: transitflow-loading-processor
+    version: ${APP_VERSION:dev}
+
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+  info:
+    env:
+      enabled: true
   endpoint:
     health:
       probes:
