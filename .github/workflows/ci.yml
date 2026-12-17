@@ -1,11 +1,36 @@
 name: ci
 
+# Cada commit na main gera imagens candidatas (sha-<commit>). Elas são varridas, testadas de ponta a
+# ponta exatamente como foram publicadas e só então promovidas para a tag "main". Uma release
+# (release.yml) reaproveita essas mesmas imagens: nada é recompilado depois de testado.
+
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_PREFIX: ghcr.io/gfaria0101/transitflow
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      publish: ${{ steps.tag.outputs.publish }}
+    steps:
+      - id: tag
+        run: |
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "publish=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}" >> "$GITHUB_OUTPUT"
+
   test:
     name: test (${{ matrix.app }})
     runs-on: ubuntu-latest
@@ -17,8 +42,8 @@ jobs:
       run:
         working-directory: apps/${{ matrix.app }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
@@ -33,8 +58,8 @@ jobs:
       run:
         working-directory: apps/portal
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
@@ -51,25 +76,102 @@ jobs:
     name: test (payment-simulator)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - run: python -m unittest discover -s apps/payment-simulator/tests -v
 
+  image:
+    name: imagem (${{ matrix.app }})
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, loading-processor, portal, payment-simulator]
+    env:
+      IMAGE: ghcr.io/gfaria0101/transitflow-${{ matrix.app }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/${{ matrix.app }}
+          build-args: VERSION=${{ env.TAG }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          tags: transitflow-${{ matrix.app }}:scan
+          load: true
+          # Camadas em cache entre execuções (inclui as dependências do Maven e do npm)
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,scope=${{ matrix.app }},mode=max
+      - name: Varredura de vulnerabilidades (críticas com correção disponível)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress \
+            transitflow-${{ matrix.app }}:scan
+      - name: Login no GHCR
+        if: needs.version.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publicar imagem candidata
+        if: needs.version.outputs.publish == 'true'
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: apps/${{ matrix.app }}
+          build-args: VERSION=${{ env.TAG }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          push: true
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=${{ matrix.app }}
+      - name: Resumo
+        if: needs.version.outputs.publish == 'true'
+        run: echo "\`${IMAGE}:${TAG}\` → \`${{ steps.push.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
+
   e2e:
     name: ponta a ponta (docker compose)
-    needs: [test, portal, payment-simulator]
+    needs: [version, test, portal, payment-simulator, image]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TRANSITFLOW_VERSION: ${{ needs.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: apps/portal/package-lock.json
-      - name: Subir o ambiente
+      - name: Login no GHCR
+        if: needs.version.outputs.publish == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Subir o ambiente com as imagens publicadas
+        if: needs.version.outputs.publish == 'true'
+        run: |
+          docker compose pull api loading-processor portal payment-simulator
+          docker compose up -d --no-build --wait --wait-timeout 300
+      - name: Subir o ambiente a partir do código (pull request)
+        if: needs.version.outputs.publish != 'true'
         run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Versão em execução
+        run: curl -fsS http://localhost:8080/actuator/info
       - name: Portal no navegador (Playwright)
         working-directory: apps/portal
         run: |
@@ -80,11 +182,11 @@ jobs:
         run: python3 scripts/demo.py --duplicate-callback --timeout 60
       - name: Compra com falhas temporárias no sistema de cartões
         run: |
-          CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --wait loading-processor
+          CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --no-build --wait loading-processor
           python3 scripts/demo.py --product SINGLE_TRIP --timeout 120
       - name: Relatório do Playwright
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: apps/portal/playwright-report
@@ -95,3 +197,25 @@ jobs:
       - name: Derrubar o ambiente
         if: always()
         run: docker compose down -v
+
+  promote:
+    name: promover para main
+    needs: [version, e2e]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Tag "main" aponta para as imagens testadas
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          for app in api loading-processor portal payment-simulator; do
+            docker buildx imagetools create -t "$IMAGE_PREFIX-$app:main" "$IMAGE_PREFIX-$app:$TAG"
+          done

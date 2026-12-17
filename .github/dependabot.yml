@@ -1,0 +1,31 @@
+# Atualizações agrupadas e mensais, para não gerar um pull request por dependência.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directories: ["/apps/api", "/apps/loading-processor"]
+    schedule:
+      interval: monthly
+    groups:
+      maven:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /apps/portal
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: ["/apps/api", "/apps/loading-processor", "/apps/portal", "/apps/payment-simulator"]
+    schedule:
+      interval: monthly
+    groups:
+      docker:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

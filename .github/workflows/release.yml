@@ -1,0 +1,153 @@
+name: release
+
+# Publica uma versão a partir de uma tag vX.Y.Z. Só aceita commits da main que passaram pelo CI e
+# reaproveita as imagens já testadas (sha-<commit>), sem recompilar. Antes de anunciar a versão, sobe
+# o ambiente numa máquina limpa usando apenas as imagens publicadas e executa a demonstração.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_PREFIX: ghcr.io/gfaria0101/transitflow
+  APPS: api loading-processor portal payment-simulator
+
+jobs:
+  check:
+    name: commit validado
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      source: ${{ steps.version.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tag fora do formato vX.Y.Z"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: O commit está na main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::A tag não aponta para um commit da main"; exit 1; }
+      - name: O CI do commit terminou com sucesso
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.total_count')
+          [ "$ok" -gt 0 ] || { echo "::error::O CI deste commit não passou (ou ainda não terminou). Crie a tag depois do CI verde."; exit 1; }
+
+  publish:
+    name: publicar tags da versão
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SOURCE: ${{ needs.check.outputs.source }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: X.Y.Z e X.Y apontam para as imagens testadas
+        run: |
+          minor="${VERSION%.*}"
+          for app in $APPS; do
+            docker buildx imagetools create -t "$IMAGE_PREFIX-$app:$VERSION" -t "$IMAGE_PREFIX-$app:$minor" "$IMAGE_PREFIX-$app:$SOURCE"
+          done
+
+  verify:
+    name: verificar a versão publicada
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      TRANSITFLOW_VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      # Só o necessário para rodar: sem o código das aplicações, não há como recompilar nada
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            docker-compose.yml
+            infra/keycloak
+            scripts
+          sparse-checkout-cone-mode: false
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Subir o ambiente com as imagens da versão
+        run: |
+          test ! -d apps
+          docker compose pull api loading-processor portal payment-simulator
+          docker compose up -d --no-build --wait --wait-timeout 300
+          curl -fsS http://localhost:8080/actuator/info
+      - name: Demonstração
+        run: python3 scripts/demo.py --duplicate-callback --timeout 60
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color | tail -n 300
+      - name: Derrubar o ambiente
+        if: always()
+        run: docker compose down -v
+
+  release:
+    name: anunciar a versão
+    needs: [check, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SOURCE: ${{ needs.check.outputs.source }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: latest aponta para esta versão
+        run: |
+          for app in $APPS; do
+            docker buildx imagetools create -t "$IMAGE_PREFIX-$app:latest" "$IMAGE_PREFIX-$app:$VERSION"
+          done
+      - name: Release no GitHub
+        run: |
+          {
+            echo "## Executar esta versão"
+            echo
+            echo '```bash'
+            echo "git clone --depth 1 --branch $GITHUB_REF_NAME https://github.com/$GITHUB_REPOSITORY.git && cd transitflow"
+            echo "TRANSITFLOW_VERSION=$VERSION docker compose up -d --no-build --wait"
+            echo '```'
+            echo
+            echo "## Imagens"
+            echo
+            echo "Construídas e testadas no commit \`${GITHUB_SHA::7}\` (tag \`$SOURCE\`)."
+            echo
+            echo "| Imagem | Digest |"
+            echo "|---|---|"
+            for app in $APPS; do
+              digest=$(docker buildx imagetools inspect "$IMAGE_PREFIX-$app:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+              echo "| \`$IMAGE_PREFIX-$app:$VERSION\` | \`$digest\` |"
+            done
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "TransitFlow $VERSION" \
+            --notes-file notes.md --generate-notes --verify-tag
