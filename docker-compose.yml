@@ -1,3 +1,5 @@
+# Desenvolvimento: docker compose up -d --build --wait (imagens construídas a partir do código)
+# Versão publicada: TRANSITFLOW_VERSION=0.8.0 docker compose up -d --no-build --wait (imagens do GHCR)
 name: transitflow
 
 services:
@@ -54,7 +56,11 @@ services:
       retries: 40
 
   api:
-    build: ./apps/api
+    image: ${TRANSITFLOW_IMAGE_PREFIX:-ghcr.io/gfaria0101/transitflow}-api:${TRANSITFLOW_VERSION:-dev}
+    build:
+      context: ./apps/api
+      args:
+        VERSION: ${TRANSITFLOW_VERSION:-dev}
     depends_on:
       keycloak:
         condition: service_healthy
@@ -72,7 +78,11 @@ services:
       - "127.0.0.1:8080:8080"
 
   loading-processor:
-    build: ./apps/loading-processor
+    image: ${TRANSITFLOW_IMAGE_PREFIX:-ghcr.io/gfaria0101/transitflow}-loading-processor:${TRANSITFLOW_VERSION:-dev}
+    build:
+      context: ./apps/loading-processor
+      args:
+        VERSION: ${TRANSITFLOW_VERSION:-dev}
     depends_on:
       api:
         condition: service_healthy   # a API aplica as migrações do banco
@@ -86,7 +96,11 @@ services:
       - "127.0.0.1:8081:8081"
 
   payment-simulator:
-    build: ./apps/payment-simulator
+    image: ${TRANSITFLOW_IMAGE_PREFIX:-ghcr.io/gfaria0101/transitflow}-payment-simulator:${TRANSITFLOW_VERSION:-dev}
+    build:
+      context: ./apps/payment-simulator
+      args:
+        VERSION: ${TRANSITFLOW_VERSION:-dev}
     depends_on:
       keycloak:
         condition: service_healthy
@@ -98,7 +112,11 @@ services:
       - "127.0.0.1:8090:8090"
 
   portal:
-    build: ./apps/portal
+    image: ${TRANSITFLOW_IMAGE_PREFIX:-ghcr.io/gfaria0101/transitflow}-portal:${TRANSITFLOW_VERSION:-dev}
+    build:
+      context: ./apps/portal
+      args:
+        VERSION: ${TRANSITFLOW_VERSION:-dev}
     depends_on:
       api:
         condition: service_healthy
