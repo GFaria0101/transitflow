@@ -2,12 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { loginAs } from "./login";
 
 async function issueCard(page: Page): Promise<string> {
-  const before = await page.getByRole("link", { name: /^Cartão TF/ }).count();
+  // Segue o cartão pela resposta da API, sem depender de quantos cartões a lista já tinha
+  const created = page.waitForResponse((r) => r.url().endsWith("/api/v1/me/cards") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Emitir cartão virtual" }).click();
-  await expect(page.getByRole("link", { name: /^Cartão TF/ })).toHaveCount(before + 1);
-  await page.getByRole("link", { name: /^Cartão TF/ }).last().click();
-  await expect(page.getByRole("heading", { name: /^Cartão TF/ })).toBeVisible();
-  return new URL(page.url()).pathname;
+  const card = (await (await created).json()) as { id: string; number: string };
+  await page.getByRole("link", { name: `Cartão ${card.number}` }).click();
+  await expect(page.getByRole("heading", { name: `Cartão ${card.number}` })).toBeVisible();
+  return `/cards/${card.id}`;
 }
 
 async function buy(page: Page, product: RegExp) {
