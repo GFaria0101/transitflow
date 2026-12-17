@@ -3,6 +3,7 @@
 **Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional, RabbitMQ, Keycloak e recuperação de falhas.**
 
 [![ci](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml/badge.svg)](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/GFaria0101/transitflow)](https://github.com/GFaria0101/transitflow/releases)
 
 Uma empresa de transportes (fictícia) vende passes mensais e viagens avulsas que são carregados em cartões virtuais. **Pagamento confirmado e carregamento concluído são estados separados**: o pagamento pode ser confirmado duas vezes, chegar fora de ordem ou ser seguido por uma falha no sistema de cartões; o broker ou o processador podem cair. O projeto mostra como tratar esses casos sem cobrar ou carregar em dobro, e como o suporte investiga e recupera o que falhou.
 
@@ -42,6 +43,7 @@ flowchart LR
 | Cada ator só faz o seu papel | Perfis `passenger`, `support`, `admin`, `payment-provider`; ator da auditoria vem do token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
 | Repetir a compra depois de falha de rede não cobra duas vezes | O portal cria a `Idempotency-Key` na primeira tentativa e a reaproveita | `BuyPage.test.tsx` |
 | Fluxo completo pelo navegador | Login no Keycloak, compra, pagamento na página do provedor e acompanhamento ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)) | Playwright no CI |
+| O que é publicado é o que foi testado | Imagens construídas uma vez por commit, testadas de ponta a ponta já publicadas e promovidas pelo digest; a release sobe numa máquina limpa sem o código ([ADR 0010](docs/adr/0010-entrega-com-imagens-promovidas.md)) | Workflows `ci` e `release` |
 | Dinheiro sem ponto flutuante | `NUMERIC(10,2)`, `BigDecimal`, JSON como string decimal | `PurchaseIdempotencyIT` |
 
 Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testcontainers. O CI também sobe o ambiente completo com Docker Compose e executa o fluxo de compra de ponta a ponta, pelo navegador (Playwright) e pelo script de demonstração.
@@ -49,6 +51,14 @@ Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testconta
 ## Executar
 
 **Requisitos:** Docker. Python 3 só para o script de demonstração; Java 25 e Node 24 só para rodar os testes fora do Docker.
+
+Com as imagens de uma versão publicada (nada é compilado):
+
+```bash
+TRANSITFLOW_VERSION=0.8.0 docker compose up -d --no-build --wait
+```
+
+Ou a partir do código:
 
 ```bash
 docker compose up -d --build --wait
@@ -127,7 +137,7 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 
 | Em uso | Próximas fases |
 |---|---|
-| Java 25, Spring Boot 4, `JdbcClient` | GitLab CI, Terraform + Azure |
+| Java 25, Spring Boot 4, `JdbcClient` | Terraform + Azure |
 | PostgreSQL 17, Flyway | Kubernetes + Helm |
 | RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | OpenTelemetry, Prometheus, Grafana, Loki, Jaeger |
 | Testcontainers, JUnit 5, Awaitility | |
@@ -135,7 +145,8 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 | React 19 + TypeScript, Vite, oidc-client-ts, nginx | |
 | Vitest, Testing Library, Playwright | |
 | Python (simulador de pagamentos, script de demonstração) | |
-| Docker Compose, GitHub Actions | |
+| Docker Compose, GitHub Actions, GitHub Container Registry | |
+| Trivy, SBOM e proveniência das imagens, Dependabot | |
 
 Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap](docs/roadmap.md).
 
@@ -164,6 +175,7 @@ docker-compose.yml
 
 ## Limitações conhecidas
 
+- Ainda não há implantação em nuvem: a versão publicada roda com Docker Compose (fase 10).
 - O cliente `transitflow-cli` usa *password grant* só para os scripts locais; usuários, senhas e segredos do realm são de desenvolvimento.
 - Um token continua válido até expirar (5 minutos) mesmo se o usuário for desativado.
 - O portal guarda o token no `sessionStorage` da aba; um BFF com cookie de sessão seria mais seguro para um produto real ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)).

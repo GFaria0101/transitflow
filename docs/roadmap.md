@@ -9,7 +9,7 @@
 | 5. Carregamentos | Broker, outbox, consumidor e falhas | Compra confirmada resulta em um único carregamento | Concluída (RabbitMQ, `loading-processor`, DLQ, [experimentos](experimentos/)) |
 | 6. Identidade | Keycloak, perfis e autorização | Passageiro e suporte só acessam o permitido | Concluída ([ADR 0008](adr/0008-keycloak-e-autorizacao.md)) |
 | 7. Portal | Telas essenciais (React + TypeScript) | Demonstrar o fluxo sem Postman | Concluída ([ADR 0009](adr/0009-portal-spa-com-pkce.md)) |
-| 8. Entrega | Pipeline de testes, imagens e implantação | Alteração validada segue pelo pipeline | Parcial: CI com testes de todas as aplicações e ponta a ponta no navegador |
+| 8. Entrega | Pipeline de testes, imagens e implantação | Alteração validada segue pelo pipeline | Concluída ([ADR 0010](adr/0010-entrega-com-imagens-promovidas.md)); implantação em nuvem na fase 10 |
 | 9. Observabilidade | Métricas, logs, traces e dashboards | Localizar uma compra em todos os componentes | Pendente |
 | 10. Cloud | Terraform + Azure, deploy e remoção | Reproduzir o ambiente pela documentação | Pendente |
 | 11. Confiabilidade | Carga, falhas, rollback e restauração | Resultados reproduzíveis publicados | Pendente |
@@ -21,7 +21,7 @@ Uma compra fictícia funcionando localmente, com banco, testes e prevenção de 
 
 ## Próximos passos
 
-- Fase 8: publicar imagens versionadas e um pipeline de implantação (GitLab CI), com o ambiente reproduzível.
+- Fase 9: métricas, logs e traces (OpenTelemetry, Prometheus, Grafana) para seguir uma compra entre portal, API, broker e processador.
 - Ferramenta de suporte para inspecionar e reenviar mensagens da DLQ, com auditoria.
 - Consulta do suporte para "compras pagas sem carregamento há mais de N minutos" (indicador de negócio).
 - Limpeza periódica de `outbox_event` e `processed_event`.

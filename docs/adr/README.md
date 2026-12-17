@@ -13,3 +13,4 @@ Formato: contexto, decisão, alternativas consideradas e consequências. Uma dec
 | [0007](0007-falha-de-negocio-x-falha-tecnica.md) | Falha de negócio no banco, falha técnica na DLQ | Aceita |
 | [0008](0008-keycloak-e-autorizacao.md) | Keycloak e autorização na API | Aceita |
 | [0009](0009-portal-spa-com-pkce.md) | Portal como SPA com PKCE e pagamento em página do provedor | Aceita |
+| [0010](0010-entrega-com-imagens-promovidas.md) | Entrega com imagens construídas uma vez e promovidas | Aceita |
