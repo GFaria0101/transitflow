@@ -1,0 +1,157 @@
+name: azure
+
+# Cria, atualiza ou remove o ambiente na Azure com as imagens de uma versão publicada.
+# Pré-requisitos (uma vez): infra/azure/bootstrap.sh com GITHUB_REPO e as variáveis que ele indica.
+# A autenticação é por federação OIDC: não há senha nem segredo da Azure no repositório.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "plan mostra as mudanças; apply cria ou atualiza; destroy remove tudo"
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+      version:
+        description: "Versão das imagens (tag do GHCR: 0.9.0, main, sha-<commit>)"
+        type: string
+        default: "0.9.0"
+      card_system_failure_rate:
+        description: "Fração de falhas simuladas no sistema de cartões (0 a 1)"
+        type: string
+        default: "0"
+
+concurrency:
+  group: azure
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  IMAGE_PREFIX: ghcr.io/gfaria0101/transitflow
+
+jobs:
+  terraform:
+    name: terraform ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    environment: azure
+    timeout-minutes: 60
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_resource_group_name: ${{ vars.AZURE_RESOURCE_GROUP }}
+      TF_VAR_transitflow_version: ${{ inputs.version }}
+      TF_VAR_card_system_failure_rate: ${{ inputs.card_system_failure_rate }}
+    defaults:
+      run:
+        working-directory: infra/azure
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configuração do repositório
+        env:
+          TFSTATE_RESOURCE_GROUP: ${{ vars.TFSTATE_RESOURCE_GROUP }}
+          TFSTATE_STORAGE_ACCOUNT: ${{ vars.TFSTATE_STORAGE_ACCOUNT }}
+        run: |
+          missing=0
+          for name in ARM_CLIENT_ID ARM_TENANT_ID ARM_SUBSCRIPTION_ID TF_VAR_resource_group_name \
+                      TFSTATE_RESOURCE_GROUP TFSTATE_STORAGE_ACCOUNT; do
+            if [ -z "${!name}" ]; then echo "::error::Variável ausente: $name (ver docs/azure.md)"; missing=1; fi
+          done
+          exit "$missing"
+
+      - name: As imagens da versão existem
+        if: inputs.action != 'destroy'
+        run: |
+          for app in api loading-processor portal payment-simulator; do
+            docker manifest inspect "$IMAGE_PREFIX-$app:$TF_VAR_transitflow_version" > /dev/null \
+              || { echo "::error::Imagem não encontrada: $IMAGE_PREFIX-$app:$TF_VAR_transitflow_version"; exit 1; }
+          done
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Init (estado remoto)
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ vars.TFSTATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=transitflow.tfstate" \
+            -backend-config="use_azuread_auth=true" \
+            -backend-config="use_oidc=true"
+
+      - name: Plano
+        run: |
+          if [ "${{ inputs.action }}" = destroy ]; then
+            terraform plan -destroy -input=false -out=tfplan
+          else
+            terraform plan -input=false -out=tfplan
+          fi
+
+      - name: Aplicar
+        if: inputs.action != 'plan'
+        run: terraform apply -input=false tfplan
+
+      - name: Endereços e segredos da demonstração
+        id: env
+        if: inputs.action == 'apply'
+        run: |
+          {
+            echo "portal=$(terraform output -raw portal_url)"
+            echo "keycloak=$(terraform output -raw keycloak_url)"
+          } >> "$GITHUB_OUTPUT"
+          password="$(terraform output -raw demo_password)"
+          secret="$(terraform output -raw payment_simulator_secret)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$secret"
+          {
+            echo "TRANSITFLOW_DEMO_PASSWORD=$password"
+            echo "PAYMENT_SIMULATOR_SECRET=$secret"
+          } >> "$GITHUB_ENV"
+
+      # A primeira subida do Keycloak (build para PostgreSQL e esquema) leva alguns minutos
+      - name: Aguardar o ambiente
+        if: inputs.action == 'apply'
+        env:
+          PORTAL: ${{ steps.env.outputs.portal }}
+          KEYCLOAK: ${{ steps.env.outputs.keycloak }}
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS "$PORTAL/healthz" > /dev/null \
+              && curl -fsS "$PORTAL/api/v1/products" > /dev/null \
+              && curl -fsS "$KEYCLOAK/realms/transitflow/.well-known/openid-configuration" > /dev/null; then
+              echo "Ambiente respondendo após ~$((attempt * 10))s"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::O ambiente não respondeu em 10 minutos"; exit 1
+
+      - name: Compra de ponta a ponta no ambiente
+        if: inputs.action == 'apply'
+        working-directory: .
+        env:
+          KEYCLOAK_URL: ${{ steps.env.outputs.keycloak }}
+        run: python3 scripts/demo.py --base-url "${{ steps.env.outputs.portal }}" --duplicate-callback --timeout 120
+
+      - name: Resumo
+        if: always()
+        env:
+          PORTAL: ${{ steps.env.outputs.portal }}
+          KEYCLOAK: ${{ steps.env.outputs.keycloak }}
+        run: |
+          {
+            echo "### Azure: ${{ inputs.action }} (${{ inputs.version }})"
+            if [ -n "$PORTAL" ]; then
+              echo "- Portal: $PORTAL"
+              echo "- Keycloak: $KEYCLOAK"
+              echo "- Senha dos usuários de demonstração: \`terraform output -raw demo_password\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

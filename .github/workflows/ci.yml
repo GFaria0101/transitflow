@@ -82,6 +82,43 @@ jobs:
           python-version: "3.14"
       - run: python -m unittest discover -s apps/payment-simulator/tests -v
 
+  terraform:
+    name: terraform (validação)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/azure
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Formatação
+        run: terraform fmt -check -recursive
+      - name: Validação (sem estado remoto nem credenciais)
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+      - name: Lint (regras da Azure)
+        run: |
+          tflint --init
+          tflint --format compact
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Configuração insegura (Trivy)
+        run: docker run --rm -v "$PWD:/src" aquasec/trivy:0.77.0 config --exit-code 1 /src
+      - name: Script de preparação (ShellCheck)
+        run: shellcheck bootstrap.sh
+      - name: Configuração do coletor
+        run: |
+          docker run --rm -v "$PWD/otel-collector.yaml:/cfg.yaml:ro" \
+            -e APPLICATIONINSIGHTS_CONNECTION_STRING="InstrumentationKey=00000000-0000-0000-0000-000000000000" \
+            otel/opentelemetry-collector-contrib:0.167.0 validate --config=/cfg.yaml
+
   image:
     name: imagem (${{ matrix.app }})
     needs: version
@@ -204,7 +241,7 @@ jobs:
 
   promote:
     name: promover para main
-    needs: [version, e2e]
+    needs: [version, e2e, terraform]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
