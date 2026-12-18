@@ -1,0 +1,54 @@
+# Recebe traces e logs dos serviços (OTLP) e distribui: traces para o Jaeger, logs para o Loki.
+# Métricas não passam por aqui: o Prometheus coleta direto dos serviços. O envio em lote fica a cargo
+# dos exportadores (fila padrão).
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+  # Consultas de polling (relay da outbox, novas tentativas agendadas) viram spans de banco sem pai.
+  # Elas não pertencem a nenhuma compra e esconderiam os traces que importam.
+  filter/polling:
+    error_mode: ignore
+    traces:
+      span:
+        - IsRootSpan() and span.kind == SPAN_KIND_CLIENT
+  # Health checks e coletas do Prometheus geram um trace a cada poucos segundos, com consultas ao
+  # banco dentro. A decisão é por trace inteiro: espera os spans chegarem e descarta o trace se a
+  # requisição de entrada for para /actuator.
+  tail_sampling/sem-actuator:
+    decision_wait: 5s
+    policies:
+      - name: tudo-menos-actuator
+        type: string_attribute
+        string_attribute:
+          key: url.path
+          values: ["^/actuator"]
+          enabled_regex_matching: true
+          invert_match: true
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/polling, tail_sampling/sem-actuator]
+      exporters: [otlp_grpc/jaeger]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/loki]

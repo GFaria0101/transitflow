@@ -1,0 +1,142 @@
+{
+  "uid": "transitflow-compra",
+  "title": "TransitFlow - Investigar uma compra",
+  "description": "Logs e traces de uma compra em todos os componentes, a partir do id da compra.",
+  "tags": [
+    "transitflow"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": true,
+  "refresh": "10s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "purchase_id",
+        "label": "Compra (id)",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [],
+  "panels": [
+    {
+      "id": 20,
+      "type": "text",
+      "title": "Como usar",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Cole o id da compra no campo acima. Os logs vêm da API e do processador; os traces abrem no Jaeger ([API](http://localhost:16686/search?service=transitflow-api&tags=%7B%22transitflow.purchase_id%22%3A%22${purchase_id}%22%7D) · [processador](http://localhost:16686/search?service=transitflow-loading-processor&tags=%7B%22transitflow.purchase_id%22%3A%22${purchase_id}%22%7D)). Na linha de comando: `python scripts/trace_purchase.py ${purchase_id}`."
+      }
+    },
+    {
+      "id": 21,
+      "type": "logs",
+      "title": "Logs da compra",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=~\"transitflow-.+\"} | purchase_id=\"${purchase_id}\"",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Ascending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false
+      }
+    },
+    {
+      "id": 22,
+      "type": "table",
+      "title": "Traces na API",
+      "datasource": {
+        "type": "jaeger",
+        "uid": "jaeger"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "jaeger",
+            "uid": "jaeger"
+          },
+          "queryType": "search",
+          "service": "transitflow-api",
+          "tags": "transitflow.purchase_id=${purchase_id}",
+          "limit": 20
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Traces no processador",
+      "datasource": {
+        "type": "jaeger",
+        "uid": "jaeger"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "jaeger",
+            "uid": "jaeger"
+          },
+          "queryType": "search",
+          "service": "transitflow-loading-processor",
+          "tags": "transitflow.purchase_id=${purchase_id}",
+          "limit": 20
+        }
+      ]
+    }
+  ]
+}

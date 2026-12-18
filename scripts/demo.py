@@ -153,6 +153,8 @@ def main():
     print(f"{args.other_user} consulta o cartão de {args.user}: HTTP {intruder_status}")
     print(f"sem token: HTTP {anonymous_status}")
 
+    print(f"\ncompra: {purchase['id']}")
+
     errors = []
     if current["status"] != expected:
         errors.append(f"estado final {current['status']}, esperado {expected}")

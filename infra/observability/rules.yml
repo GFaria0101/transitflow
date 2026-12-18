@@ -1,0 +1,44 @@
+# Alertas de operação. Sem Alertmanager neste ambiente: aparecem em Prometheus > Alerts e no Grafana.
+groups:
+  - name: transitflow
+    rules:
+      - alert: OutboxParada
+        expr: transitflow_outbox_oldest_pending_age_seconds > 60
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Eventos de compras pagas não chegam ao broker há mais de 1 minuto
+          description: "Evento pendente mais antigo há {{ $value | humanizeDuration }}. Ver RabbitMQ e logs da API (OutboxRelay)."
+
+      - alert: CarregamentosAtrasados
+        expr: transitflow_loadings_overdue > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} compra(s) paga(s) sem carregamento concluído há mais de 2 minutos"
+          description: Processador parado, fila travada ou sistema de cartões instável. Ver o painel de operação.
+
+      - alert: MensagensNaDLQ
+        expr: sum(rabbitmq_detailed_queue_messages{queue="loading.requested.dlq"}) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} mensagem(ns) na fila de falhas técnicas"
+          description: Mensagem inválida ou erro inesperado no processador (ADR 0007).
+
+      - alert: CarregamentosParaSuporte
+        expr: transitflow_loadings_failed > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $value }} carregamento(s) aguardando reprocessamento pelo suporte"
+
+      - alert: ServicoForaDoAr
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus não consegue coletar {{ $labels.job }}"

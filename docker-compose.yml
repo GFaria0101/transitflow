@@ -74,6 +74,10 @@ services:
       RABBITMQ_HOST: rabbitmq
       AUTH_ISSUER: http://localhost:8180/realms/transitflow
       AUTH_JWK_SET_URI: http://keycloak:8080/realms/transitflow/protocol/openid-connect/certs
+      # Traces e logs para o collector (ver infra/observability)
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "127.0.0.1:8080:8080"
 
@@ -92,6 +96,10 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/transitflow
       RABBITMQ_HOST: rabbitmq
       TRANSITFLOW_CARDSYSTEM_FAILURERATE: ${CARD_SYSTEM_FAILURE_RATE:-0.0}
+      # Traces e logs para o collector (ver infra/observability)
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
     ports:
       - "127.0.0.1:8081:8081"
 
@@ -122,6 +130,56 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:5173:8080"
+
+  # Observabilidade: http://localhost:3000 (Grafana), :16686 (Jaeger), :9090 (Prometheus)
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./infra/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      - jaeger
+      - loki
+
+  jaeger:
+    # 2.20 é a última versão com a API HTTP usada pelo datasource Jaeger do Grafana (as seguintes só têm a v3)
+    image: jaegertracing/jaeger:2.20.0
+    ports:
+      - "127.0.0.1:16686:16686"
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports:
+      - "127.0.0.1:3100:3100"
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/observability/rules.yml:/etc/prometheus/rules.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    environment:
+      # Ambiente local: acesso sem login, com permissão para explorar os dados
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/operacao.json
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+      - loki
+      - jaeger
+    ports:
+      - "127.0.0.1:3000:3000"
 
 volumes:
   pgdata:
