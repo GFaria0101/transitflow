@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import dev.transitflow.shared.Tracing;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -24,14 +25,15 @@ public class OutboxRepository {
     public UUID append(String eventType, UUID aggregateId, String payloadJson, Instant now) {
         UUID eventId = UUID.randomUUID();
         jdbc.sql("""
-                        insert into outbox_event (event_id, event_type, aggregate_id, payload, created_at)
-                        values (:eventId, :type, :aggregateId, cast(:payload as jsonb), :now)
+                        insert into outbox_event (event_id, event_type, aggregate_id, payload, created_at, trace_parent)
+                        values (:eventId, :type, :aggregateId, cast(:payload as jsonb), :now, :traceParent)
                         """)
                 .param("eventId", eventId)
                 .param("type", eventType)
                 .param("aggregateId", aggregateId)
                 .param("payload", payloadJson)
                 .param("now", ts(now))
+                .param("traceParent", Tracing.currentTraceparent())
                 .update();
         return eventId;
     }
@@ -41,7 +43,7 @@ public class OutboxRepository {
      */
     List<OutboxEvent> lockUnpublished(int limit) {
         return jdbc.sql("""
-                        select id, event_id, event_type, aggregate_id, payload::text as payload, created_at
+                        select id, event_id, event_type, aggregate_id, payload::text as payload, created_at, trace_parent
                         from outbox_event
                         where published_at is null
                         order by id
@@ -51,7 +53,7 @@ public class OutboxRepository {
                 .param("limit", limit)
                 .query((rs, row) -> new OutboxEvent(rs.getLong("id"), uuid(rs, "event_id"),
                         rs.getString("event_type"), uuid(rs, "aggregate_id"), rs.getString("payload"),
-                        instant(rs, "created_at")))
+                        instant(rs, "created_at"), rs.getString("trace_parent")))
                 .list();
     }
 

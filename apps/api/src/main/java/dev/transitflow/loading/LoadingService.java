@@ -9,6 +9,7 @@ import dev.transitflow.outbox.OutboxRepository;
 import dev.transitflow.purchase.PurchaseRepository;
 import dev.transitflow.purchase.PurchaseStatus;
 import dev.transitflow.shared.ApiException;
+import dev.transitflow.shared.Tracing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -48,6 +49,7 @@ public class LoadingService {
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID requestLoading(UUID purchaseId, Instant now) {
         UUID loadingId = loadings.insert(purchaseId, now);
+        Tracing.tag(Tracing.LOADING_ID, loadingId);
         String payload = "{\"loadingId\":\"%s\",\"purchaseId\":\"%s\"}".formatted(loadingId, purchaseId);
         outbox.append(LOADING_REQUESTED, loadingId, payload, now);
         return loadingId;
@@ -68,7 +70,10 @@ public class LoadingService {
         }
         purchases.transition(loading.purchaseId(), PurchaseStatus.LOADING_FAILED, PurchaseStatus.PAID, now);
         audit.record(actor, "LOADING_REPROCESS_REQUESTED", "LOADING", loadingId, reason, now);
-        log.info("Reprocessamento solicitado loadingId={} actor={}", loadingId, actor);
+        Tracing.tag(Tracing.LOADING_ID, loadingId);
+        Tracing.tag(Tracing.PURCHASE_ID, loading.purchaseId());
+        log.atInfo().addKeyValue("loading_id", loadingId).addKeyValue("purchase_id", loading.purchaseId())
+                .addKeyValue("actor", actor).log("Reprocessamento solicitado loadingId={} actor={}", loadingId, actor);
         return loadings.findById(loadingId).orElseThrow();
     }
 }

@@ -37,10 +37,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   info:
     env:
       enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        transitflow: true
   endpoint:
     health:
       probes:
@@ -58,3 +63,8 @@ transitflow:
     failure-rate: 0.0
   workers:
     enabled: true
+
+logging:
+  pattern:
+    # trace_id e span_id vêm do agente do OpenTelemetry (MDC); vazios quando ele não está ativo
+    correlation: "[%X{trace_id:-},%X{span_id:-}] "

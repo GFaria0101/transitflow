@@ -9,6 +9,8 @@ import dev.transitflow.outbox.ProcessedEventRepository;
 import dev.transitflow.purchase.PurchaseRepository;
 import dev.transitflow.purchase.PurchaseStatus;
 import dev.transitflow.shared.ApiException;
+import dev.transitflow.shared.Tracing;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -26,9 +28,12 @@ class PaymentCallbackService {
     private final PurchaseRepository purchases;
     private final LoadingService loadings;
     private final Clock clock;
+    private final MeterRegistry meters;
 
     PaymentCallbackService(ProcessedEventRepository processedEvents, PaymentRepository payments,
-                           PurchaseRepository purchases, LoadingService loadings, Clock clock) {
+                           PurchaseRepository purchases, LoadingService loadings, Clock clock,
+                           MeterRegistry meters) {
+        this.meters = meters;
         this.processedEvents = processedEvents;
         this.payments = payments;
         this.purchases = purchases;
@@ -50,29 +55,38 @@ class PaymentCallbackService {
 
         if (!processedEvents.tryMarkProcessed(CONSUMER, eventId, now)) {
             log.info("Callback duplicado ignorado eventId={} reference={}", eventId, providerReference);
-            return new CallbackResult(Outcome.DUPLICATE, currentStatus(providerReference));
+            return count(result, new CallbackResult(Outcome.DUPLICATE, currentStatus(providerReference)));
         }
 
         PaymentRepository.PaymentRow payment = payments.findByReference(providerReference)
                 .orElseThrow(() -> ApiException.notFound("Pagamento", providerReference));
+        Tracing.tag(Tracing.PURCHASE_ID, payment.purchaseId());
 
         if (!payments.completeIfPending(providerReference, result, now)) {
             PaymentStatus current = currentStatus(providerReference);
             log.warn("Callback para pagamento já finalizado ignorado eventId={} reference={} atual={} recebido={}",
                     eventId, providerReference, current, result);
-            return new CallbackResult(Outcome.IGNORED, current);
+            return count(result, new CallbackResult(Outcome.IGNORED, current));
         }
 
         if (result == PaymentStatus.CONFIRMED) {
             purchases.transition(payment.purchaseId(), PurchaseStatus.PENDING_PAYMENT, PurchaseStatus.PAID, now);
             UUID loadingId = loadings.requestLoading(payment.purchaseId(), now);
-            log.info("Pagamento confirmado purchaseId={} loadingId={}", payment.purchaseId(), loadingId);
+            log.atInfo().addKeyValue("purchase_id", payment.purchaseId()).addKeyValue("loading_id", loadingId)
+                    .log("Pagamento confirmado purchaseId={} loadingId={}", payment.purchaseId(), loadingId);
         } else {
             purchases.transition(payment.purchaseId(), PurchaseStatus.PENDING_PAYMENT,
                     PurchaseStatus.PAYMENT_DECLINED, now);
-            log.info("Pagamento recusado purchaseId={}", payment.purchaseId());
+            log.atInfo().addKeyValue("purchase_id", payment.purchaseId())
+                    .log("Pagamento recusado purchaseId={}", payment.purchaseId());
         }
-        return new CallbackResult(Outcome.APPLIED, result);
+        return count(result, new CallbackResult(Outcome.APPLIED, result));
+    }
+
+    private CallbackResult count(PaymentStatus received, CallbackResult result) {
+        meters.counter("transitflow.payment.callbacks", "result", received.name(), "outcome", result.outcome().name())
+                .increment();
+        return result;
     }
 
     private PaymentStatus currentStatus(String reference) {

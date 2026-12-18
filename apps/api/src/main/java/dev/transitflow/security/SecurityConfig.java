@@ -38,7 +38,8 @@ public class SecurityConfig {
     SecurityFilterChain api(HttpSecurity http) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        // Métricas sem dados pessoais; fora do Compose, a porta da API não deve ser pública
+                        .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/products").permitAll()
                         .requestMatchers("/api/v1/payment-provider/**").hasRole(PAYMENT_PROVIDER)
                         .requestMatchers("/api/v1/support/**").hasRole(SUPPORT)

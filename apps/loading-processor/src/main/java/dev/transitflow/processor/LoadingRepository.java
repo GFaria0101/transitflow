@@ -28,7 +28,7 @@ class LoadingRepository {
      */
     Optional<LoadingState> lockForAttempt(UUID id) {
         return jdbc.sql("""
-                        select l.id, l.status, l.attempts, l.next_attempt_at, p.id as purchase_id,
+                        select l.id, l.status, l.attempts, l.next_attempt_at, l.created_at, p.id as purchase_id,
                                c.id as card_id, c.number, c.status as card_status,
                                pr.id as product_id, pr.code, pr.validity_days, pr.trips
                         from loading l
@@ -40,7 +40,8 @@ class LoadingRepository {
                         """)
                 .param("id", id)
                 .query((rs, row) -> new LoadingState(uuid(rs, "id"), LoadingStatus.valueOf(rs.getString("status")),
-                        rs.getInt("attempts"), instant(rs, "next_attempt_at"), uuid(rs, "purchase_id"),
+                        rs.getInt("attempts"), instant(rs, "next_attempt_at"), instant(rs, "created_at"),
+                        uuid(rs, "purchase_id"),
                         uuid(rs, "card_id"), rs.getString("number"), rs.getString("card_status"),
                         uuid(rs, "product_id"), rs.getString("code"), nullableInt(rs, "validity_days"),
                         nullableInt(rs, "trips")))

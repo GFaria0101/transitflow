@@ -112,6 +112,18 @@ class AuthorizationIT extends IntegrationTest {
                 .param("sub", subject).query(Integer.class).single()).isEqualTo(1);
     }
 
+    @Test
+    void metricsAreOpenForScrapingWithoutPersonalData() {
+        newPurchase(newCard(), "SINGLE_TRIP");
+
+        String metrics = anonymous().get().uri("/actuator/prometheus").retrieve().body(String.class);
+
+        assertThat(metrics)
+                .contains("transitflow_purchase_requests_total{")
+                .contains("transitflow_outbox_pending")
+                .doesNotContain("passageiro-");
+    }
+
     private static int status(RestClient.RequestHeadersSpec<?> request) {
         return request.retrieve().toBodilessEntity().getStatusCode().value();
     }

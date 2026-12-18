@@ -29,7 +29,8 @@ class LoadingRequestedHandler {
     @Transactional
     public void handle(UUID eventId, UUID loadingId) {
         if (!processedEvents.tryMarkProcessed(CONSUMER, eventId, clock.instant())) {
-            log.info("Evento repetido ignorado eventId={} loadingId={}", eventId, loadingId);
+            log.atInfo().addKeyValue("loading_id", loadingId).addKeyValue("event_id", eventId)
+                    .log("Evento repetido ignorado eventId={} loadingId={}", eventId, loadingId);
             return;
         }
         processor.attempt(loadingId);

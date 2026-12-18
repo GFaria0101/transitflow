@@ -10,7 +10,7 @@ class LoadingBackoffTest {
 
     private final LoadingProcessor processor = new LoadingProcessor(null, null, null,
             new ProcessorProperties(new ProcessorProperties.Loading(5, Duration.ofSeconds(2), Duration.ofSeconds(30),
-                    Duration.ofSeconds(1), 20), null));
+                    Duration.ofSeconds(1), 20), null), new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
 
     @Test
     void delayDoublesOnEachAttempt() {

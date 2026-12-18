@@ -4,6 +4,9 @@ import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.context.Scope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -35,10 +38,19 @@ class LoadingRetryScheduler {
     void poll() {
         List<UUID> due = loadings.findDueRetries(clock.instant(), batchSize);
         for (UUID id : due) {
-            try {
+            // Nova tentativa agendada: começa um trace próprio, encontrado pelo id do carregamento
+            Span span = Tracing.tracer().spanBuilder("loading retry")
+                    .setAttribute(Tracing.LOADING_ID, id.toString())
+                    .startSpan();
+            try (Scope ignored = span.makeCurrent()) {
                 processor.attempt(id);
             } catch (RuntimeException e) {
-                log.error("Erro inesperado ao tentar carregamento loadingId={}", id, e);
+                span.recordException(e);
+                span.setStatus(StatusCode.ERROR, e.getMessage());
+                log.atError().addKeyValue("loading_id", id).setCause(e)
+                        .log("Erro inesperado ao tentar carregamento loadingId={}", id);
+            } finally {
+                span.end();
             }
         }
     }
