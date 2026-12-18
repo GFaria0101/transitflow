@@ -100,6 +100,8 @@ jobs:
         run: |
           terraform init -backend=false -input=false
           terraform validate
+      - name: Testes com provedor simulado
+        run: terraform test
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: v0.66.0
