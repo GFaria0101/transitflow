@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM maven:3.9-eclipse-temurin-25 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /src
 COPY pom.xml .
 # Camada só com as dependências: muda apenas quando o pom muda, e o cache do CI evita baixá-las de novo
