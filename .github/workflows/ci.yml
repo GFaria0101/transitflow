@@ -179,7 +179,11 @@ jobs:
           npx playwright install --with-deps chromium
           npx playwright test
       - name: Compra com callback duplicado
-        run: python3 scripts/demo.py --duplicate-callback --timeout 60
+        run: python3 scripts/demo.py --duplicate-callback --timeout 60 | tee demo.log
+      - name: A compra aparece em traces e logs da API e do processador
+        run: |
+          python3 scripts/trace_purchase.py "$(sed -n 's/^compra: //p' demo.log)" \
+            --require transitflow-api,transitflow-loading-processor --wait 60
       - name: Compra com falhas temporárias no sistema de cartões
         run: |
           CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --no-build --wait loading-processor
@@ -193,7 +197,7 @@ jobs:
           retention-days: 7
       - name: Logs
         if: always()
-        run: docker compose logs --no-color api loading-processor payment-simulator | tail -n 300
+        run: docker compose logs --no-color api loading-processor payment-simulator otel-collector | tail -n 300
       - name: Derrubar o ambiente
         if: always()
         run: docker compose down -v

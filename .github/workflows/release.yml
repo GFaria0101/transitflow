@@ -83,6 +83,7 @@ jobs:
           sparse-checkout: |
             docker-compose.yml
             infra/keycloak
+            infra/observability
             scripts
           sparse-checkout-cone-mode: false
       - uses: docker/login-action@v4
