@@ -2,6 +2,8 @@
 
 Como criar o TransitFlow na sua assinatura da Azure, fazer uma compra, investigá-la e remover tudo. O ambiente usa as imagens publicadas no GHCR; nada é compilado. Decisões e limitações em [ADR 0012](adr/0012-azure-container-apps-com-terraform.md).
 
+> **Estado:** a configuração é validada a cada commit sem credenciais (formato, lint, varredura de segurança e testes com o provedor simulado, que conferem o que é público, as imagens, os endereços entre serviços e os segredos). Ela ainda não foi aplicada numa assinatura: comportamentos que só a Azure mostra, como tempo de criação e custo real, não foram medidos.
+
 ## O que é criado
 
 Tudo fica dentro de um grupo de recursos (padrão `transitflow-demo`):

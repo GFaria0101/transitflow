@@ -11,7 +11,7 @@
 | 7. Portal | Telas essenciais (React + TypeScript) | Demonstrar o fluxo sem Postman | Concluída ([ADR 0009](adr/0009-portal-spa-com-pkce.md)) |
 | 8. Entrega | Pipeline de testes, imagens e implantação | Alteração validada segue pelo pipeline | Concluída ([ADR 0010](adr/0010-entrega-com-imagens-promovidas.md)); implantação na Azure pelo workflow `azure` |
 | 9. Observabilidade | Métricas, logs, traces e dashboards | Localizar uma compra em todos os componentes | Concluída ([ADR 0011](adr/0011-observabilidade.md)) |
-| 10. Cloud | Terraform + Azure, deploy e remoção | Reproduzir o ambiente pela documentação | Concluída ([guia](azure.md), [ADR 0012](adr/0012-azure-container-apps-com-terraform.md)) |
+| 10. Cloud | Terraform + Azure, deploy e remoção | Reproduzir o ambiente pela documentação | Implementada ([guia](azure.md), [ADR 0012](adr/0012-azure-container-apps-com-terraform.md)); validada no CI sem credenciais, ainda não aplicada numa assinatura |
 | 11. Confiabilidade | Carga, falhas, rollback e restauração | Resultados reproduzíveis publicados | Pendente |
 | 12. Portfólio | Demonstração e documentação final | Recrutador entende, técnico consegue avaliar | Pendente |
 
@@ -22,6 +22,7 @@ Uma compra fictícia funcionando localmente, com banco, testes e prevenção de 
 ## Próximos passos
 
 - Fase 11: testes de carga, injeção de falhas, rollback de versão e restauração do banco, com resultados publicados.
+- Aplicar o Terraform numa assinatura e registrar o resultado (tempo de criação, custo medido, compra de ponta a ponta).
 - Na Azure: disco persistente para o RabbitMQ (ou broker gerenciado), segredos no Key Vault e alertas no Azure Monitor.
 - Traces do portal (OpenTelemetry no navegador) para o trace começar no clique do passageiro.
 - Ferramenta de suporte para inspecionar e reenviar mensagens da DLQ, com auditoria.

@@ -16,7 +16,7 @@ Até a fase 9 o TransitFlow rodava só com Docker Compose. A fase 10 pede um amb
 - **Observabilidade no Application Insights.** Os serviços continuam enviando OTLP ao coletor, como no ambiente local; na Azure o coletor exporta traces e logs para o Application Insights e também busca as métricas do Actuator, no lugar do Prometheus.
 - **Estado remoto num storage account** sem chaves de acesso (só Entra ID), com versionamento. O `bootstrap.sh` cria esse storage account e o grupo de recursos uma vez; o Terraform só trabalha dentro do grupo.
 - **Implantação e remoção pelo GitHub Actions** (`azure.yml`, disparo manual: `plan`, `apply` ou `destroy`). A autenticação é por federação OIDC com o environment `azure` do repositório, sem segredo armazenado. A identidade tem `Contributor` apenas no grupo do ambiente. Depois do `apply`, o workflow executa a compra de ponta a ponta contra o ambiente criado.
-- **Validação a cada commit**, sem credenciais: `terraform fmt` e `validate`, tflint com as regras da Azure, Trivy para configuração insegura, ShellCheck no script de preparação e validação da configuração do coletor.
+- **Validação a cada commit**, sem credenciais: `terraform fmt` e `validate`, tflint com as regras da Azure, Trivy para configuração insegura, ShellCheck no script de preparação, validação da configuração do coletor e `terraform test` com o provedor simulado (o que é público ou interno, imagens da versão, endereços entre serviços, segredos gerados e compartilhados).
 
 ```mermaid
 flowchart LR
