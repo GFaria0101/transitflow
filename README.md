@@ -1,6 +1,6 @@
 # TransitFlow
 
-**Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional, RabbitMQ, Keycloak e recuperação de falhas.**
+**Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional, RabbitMQ, Keycloak, recuperação de falhas e observabilidade de ponta a ponta.**
 
 [![ci](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml/badge.svg)](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/GFaria0101/transitflow)](https://github.com/GFaria0101/transitflow/releases)
@@ -43,6 +43,7 @@ flowchart LR
 | Cada ator só faz o seu papel | Perfis `passenger`, `support`, `admin`, `payment-provider`; ator da auditoria vem do token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
 | Repetir a compra depois de falha de rede não cobra duas vezes | O portal cria a `Idempotency-Key` na primeira tentativa e a reaproveita | `BuyPage.test.tsx` |
 | Fluxo completo pelo navegador | Login no Keycloak, compra, pagamento na página do provedor e acompanhamento ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)) | Playwright no CI |
+| Uma compra é localizável em todos os componentes | Trace atravessa API, outbox, RabbitMQ e processador; spans e logs carregam o id da compra ([ADR 0011](docs/adr/0011-observabilidade.md)) | `trace_purchase.py` no CI |
 | O que é publicado é o que foi testado | Imagens construídas uma vez por commit, testadas de ponta a ponta já publicadas e promovidas pelo digest; a release sobe numa máquina limpa sem o código ([ADR 0010](docs/adr/0010-entrega-com-imagens-promovidas.md)) | Workflows `ci` e `release` |
 | Dinheiro sem ponto flutuante | `NUMERIC(10,2)`, `BigDecimal`, JSON como string decimal | `PurchaseIdempotencyIT` |
 
@@ -55,7 +56,7 @@ Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testconta
 Com as imagens de uma versão publicada (nada é compilado):
 
 ```bash
-TRANSITFLOW_VERSION=0.8.0 docker compose up -d --no-build --wait
+TRANSITFLOW_VERSION=0.9.0 docker compose up -d --no-build --wait
 ```
 
 Ou a partir do código:
@@ -117,6 +118,43 @@ compra=COMPLETED carregamento=COMPLETED tentativas=3
 | Painel do RabbitMQ | http://localhost:15672 (`transitflow` / `transitflow`) |
 | Keycloak | http://localhost:8180 (usuários de desenvolvimento em [infra/keycloak](infra/keycloak/README.md)) |
 | Simulador de pagamentos | http://localhost:8090 |
+| Grafana (dashboards *Operação* e *Investigar uma compra*) | http://localhost:3000 |
+| Jaeger (traces) | http://localhost:16686 |
+| Prometheus (métricas e alertas) | http://localhost:9090 |
+
+### Investigar uma compra
+
+O script de demonstração imprime o id da compra no fim (`compra: <id>`). Com ele:
+
+```bash
+python scripts/trace_purchase.py <id>
+```
+
+```text
+Compra 76b824d5-...: 7 trace(s), 50 span(s), 7 log(s)
+
+16:29:41.214  transitflow-api                trace 1  span POST /api/v1/purchases (34.6 ms)
+16:29:41.239  transitflow-api                trace 1  log  INFO  Compra criada purchaseId=76b824d5-... produto=SINGLE_TRIP
+16:29:47.461  transitflow-api                trace 3  span POST /api/v1/payment-provider/callbacks (20.2 ms)
+16:29:47.475  transitflow-api                trace 3  log  INFO  Pagamento confirmado purchaseId=76b824d5-... loadingId=bb730b20-...
+16:29:47.821  transitflow-api                trace 3  span outbox publish LoadingRequested (15.3 ms)
+16:29:47.840  transitflow-loading-processor  trace 3  span LoadingRequested process (90.1 ms)
+16:29:47.860  transitflow-loading-processor  trace 3  span card-system load (43.1 ms) ERRO
+16:29:47.921  transitflow-loading-processor  trace 3  log  WARN  Falha temporária no carregamento loadingId=bb730b20-... tentativa=1
+16:29:50.040  transitflow-loading-processor  trace 4  span loading retry (17.5 ms)
+...
+16:30:18.194  transitflow-loading-processor  trace 7  log  ERROR Carregamento falhou ... tentativas=5 erro=RETRIES_EXHAUSTED: Sistema de cartões indisponível (falha simulada)
+```
+
+A compra, a confirmação, a publicação da outbox e a primeira tentativa no processador ficam no mesmo trace (3), mesmo com a publicação acontecendo em outra thread. Cada nova tentativa agendada é um trace próprio, encontrado pelo mesmo id.
+
+O mesmo pelo Grafana, no dashboard *Investigar uma compra*: logs da API e do processador e os traces de cada um, com link para o Jaeger.
+
+![Investigar uma compra no Grafana](docs/img/grafana-compra.png)
+
+O dashboard *Operação* mostra compras, pagamentos, tentativas de carregamento, outbox, filas e dependências. As regras de alerta (outbox parada, carregamentos atrasados, DLQ com mensagens, falhas aguardando o suporte, serviço fora do ar) ficam em [infra/observability](infra/observability/rules.yml).
+
+![Dashboard de operação](docs/img/grafana-operacao.png)
 
 Remover o ambiente, incluindo os volumes:
 
@@ -139,7 +177,7 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 |---|---|
 | Java 25, Spring Boot 4, `JdbcClient` | Terraform + Azure |
 | PostgreSQL 17, Flyway | Kubernetes + Helm |
-| RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | OpenTelemetry, Prometheus, Grafana, Loki, Jaeger |
+| RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | |
 | Testcontainers, JUnit 5, Awaitility | |
 | Keycloak 26, Spring Security (resource server JWT) | |
 | React 19 + TypeScript, Vite, oidc-client-ts, nginx | |
@@ -147,6 +185,7 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 | Python (simulador de pagamentos, script de demonstração) | |
 | Docker Compose, GitHub Actions, GitHub Container Registry | |
 | Trivy, SBOM e proveniência das imagens, Dependabot | |
+| OpenTelemetry (agente Java e Collector), Prometheus, Grafana, Loki, Jaeger | |
 
 Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap](docs/roadmap.md).
 
@@ -169,7 +208,8 @@ apps/portal/             portal web (React + TypeScript), servido por nginx
 apps/payment-simulator/  página de pagamento do provedor simulado (Python)
 docs/                    produto, regras, arquitetura, ADRs, experimentos
 infra/keycloak/          realm de desenvolvimento (perfis, clientes e usuários fictícios)
-scripts/                 demonstração e simulação do provedor de pagamentos
+infra/observability/     coletor, Prometheus (coleta e alertas), Grafana (fontes e dashboards)
+scripts/                 demonstração, simulação do provedor e investigação de uma compra
 docker-compose.yml
 ```
 
@@ -182,4 +222,5 @@ docker-compose.yml
 - API e processador compartilham o banco ([ADR 0006](docs/adr/0006-rabbitmq-e-processador-separado.md)); mudanças de esquema precisam ser compatíveis com a versão anterior do processador.
 - Ainda não há ferramenta para reenviar mensagens da DLQ; hoje isso é feito pelo painel do RabbitMQ.
 - As tabelas `outbox_event` e `processed_event` ainda não têm rotina de limpeza.
-- Ainda não há métricas nem rastreamento distribuído.
+- Traces, logs e métricas ficam no ambiente local e somem ao recriá-lo; os alertas não notificam ninguém (não há Alertmanager).
+- Não há traces do navegador nem do simulador de pagamento: o trace começa na API.

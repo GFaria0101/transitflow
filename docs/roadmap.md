@@ -10,7 +10,7 @@
 | 6. Identidade | Keycloak, perfis e autorização | Passageiro e suporte só acessam o permitido | Concluída ([ADR 0008](adr/0008-keycloak-e-autorizacao.md)) |
 | 7. Portal | Telas essenciais (React + TypeScript) | Demonstrar o fluxo sem Postman | Concluída ([ADR 0009](adr/0009-portal-spa-com-pkce.md)) |
 | 8. Entrega | Pipeline de testes, imagens e implantação | Alteração validada segue pelo pipeline | Concluída ([ADR 0010](adr/0010-entrega-com-imagens-promovidas.md)); implantação em nuvem na fase 10 |
-| 9. Observabilidade | Métricas, logs, traces e dashboards | Localizar uma compra em todos os componentes | Pendente |
+| 9. Observabilidade | Métricas, logs, traces e dashboards | Localizar uma compra em todos os componentes | Concluída ([ADR 0011](adr/0011-observabilidade.md)) |
 | 10. Cloud | Terraform + Azure, deploy e remoção | Reproduzir o ambiente pela documentação | Pendente |
 | 11. Confiabilidade | Carga, falhas, rollback e restauração | Resultados reproduzíveis publicados | Pendente |
 | 12. Portfólio | Demonstração e documentação final | Recrutador entende, técnico consegue avaliar | Pendente |
@@ -21,7 +21,8 @@ Uma compra fictícia funcionando localmente, com banco, testes e prevenção de 
 
 ## Próximos passos
 
-- Fase 9: métricas, logs e traces (OpenTelemetry, Prometheus, Grafana) para seguir uma compra entre portal, API, broker e processador.
+- Fase 10: Terraform + Azure, com implantação a partir das imagens publicadas e remoção completa do ambiente.
+- Traces do portal (OpenTelemetry no navegador) para o trace começar no clique do passageiro.
 - Ferramenta de suporte para inspecionar e reenviar mensagens da DLQ, com auditoria.
 - Consulta do suporte para "compras pagas sem carregamento há mais de N minutos" (indicador de negócio).
 - Limpeza periódica de `outbox_event` e `processed_event`.
@@ -36,4 +37,3 @@ Cada uma só entra com um problema que ela resolva e uma medição antes/depois.
 | Redis | Reduzir latência do catálogo, com estratégia de invalidação |
 | Kong | Limites de requisições e políticas de API |
 | Kubernetes + Helm | Deploy, limites de recursos e recuperação |
-| OpenTelemetry, Prometheus, Grafana, Loki, Jaeger | Seguir uma compra entre componentes |

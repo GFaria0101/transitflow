@@ -13,6 +13,7 @@ A arquitetura final é construída por etapas. A tabela mostra o que já existe 
 | **Simulador de pagamentos** (`apps/payment-simulator`) | Página de pagamento hospedada; envia o callback com token próprio | Implementado (Python). `scripts/demo.py` simula atrasos e callbacks repetidos |
 | **Keycloak** | Login, perfis e emissão de tokens ([ADR 0008](adr/0008-keycloak-e-autorizacao.md)) | Implementado |
 | **Portal web** (`apps/portal`) | Telas do passageiro e do suporte ([ADR 0009](adr/0009-portal-spa-com-pkce.md)) | Implementado (React + TypeScript) |
+| **Observabilidade** (`infra/observability`) | Traces e logs via OpenTelemetry Collector para Jaeger e Loki; métricas no Prometheus; dashboards e alertas no Grafana ([ADR 0011](adr/0011-observabilidade.md)) | Implementado |
 
 ```mermaid
 flowchart LR
@@ -92,6 +93,27 @@ O `loading-processor` (`dev.transitflow.processor`) contém o consumidor, a lóg
 | `loading.requested.dlq` | fila quorum | Mensagens que falharam tecnicamente, para investigação |
 
 Garantias: publicação confirmada pelo broker, entrega pelo menos uma vez, deduplicação no consumidor por `processed_event` e unicidade de `loaded_product.purchase_id`. A ordem das mensagens não é necessária para a correção: cada carregamento é independente.
+
+## Observabilidade
+
+| Sinal | Origem | Destino | Uso |
+|---|---|---|---|
+| Traces | Agente OpenTelemetry na API e no processador | Collector → Jaeger | Seguir uma compra da requisição ao carregamento |
+| Logs | Logback via agente (pares chave-valor como atributos) | Collector → Loki | Eventos de negócio com `purchase_id` e `loading_id` |
+| Métricas | `/actuator/prometheus` e plugin do RabbitMQ | Prometheus | Dashboards e regras de alerta |
+
+O contexto do trace é gravado com o evento em `outbox_event.trace_parent`. O relay publica como continuação desse contexto e o agente o propaga nos cabeçalhos da mensagem, então requisição de pagamento, publicação e consumo formam um único trace. Novas tentativas agendadas iniciam traces próprios com os mesmos atributos `transitflow.purchase_id` e `transitflow.loading_id`.
+
+| Métrica | O que responde |
+|---|---|
+| `transitflow_purchase_requests_total{product,result}` | Quantas compras foram criadas e quantas repetições foram absorvidas |
+| `transitflow_payment_callbacks_total{result,outcome}` | Pagamentos confirmados, recusados e callbacks duplicados |
+| `transitflow_loading_attempts_total{outcome}` | Tentativas concluídas, reagendadas e falhas definitivas |
+| `transitflow_loading_completion_seconds` | Tempo do pedido de carregamento ao título no cartão |
+| `transitflow_cardsystem_calls_seconds{result}` | Latência e disponibilidade do sistema de cartões |
+| `transitflow_outbox_pending`, `transitflow_outbox_oldest_pending_age_seconds` | Se a outbox está escoando |
+| `transitflow_outbox_publications_total{outcome}` | Publicações confirmadas e falhas do relay |
+| `transitflow_loadings_overdue`, `transitflow_loadings_failed` | Carregamentos atrasados e aguardando o suporte |
 
 ## Modelo de dados
 

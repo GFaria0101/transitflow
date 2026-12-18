@@ -14,3 +14,4 @@ Formato: contexto, decisão, alternativas consideradas e consequências. Uma dec
 | [0008](0008-keycloak-e-autorizacao.md) | Keycloak e autorização na API | Aceita |
 | [0009](0009-portal-spa-com-pkce.md) | Portal como SPA com PKCE e pagamento em página do provedor | Aceita |
 | [0010](0010-entrega-com-imagens-promovidas.md) | Entrega com imagens construídas uma vez e promovidas | Aceita |
+| [0011](0011-observabilidade.md) | Traces e logs por OpenTelemetry, métricas pelo Prometheus | Aceita |
