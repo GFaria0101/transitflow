@@ -38,7 +38,8 @@ def token(form):
 
 
 def login(username):
-    password = os.environ.get(f"{username.upper()}_PASSWORD", f"{username}-dev-password")
+    password = os.environ.get(f"{username.upper()}_PASSWORD") or os.environ.get(
+        "TRANSITFLOW_DEMO_PASSWORD", f"{username}-dev-password")
     return token({"grant_type": "password", "client_id": "transitflow-cli",
                   "username": username, "password": password})
 

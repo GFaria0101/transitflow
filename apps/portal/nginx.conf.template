@@ -1,0 +1,40 @@
+# Modelo processado na subida do contêiner (envsubst da imagem do nginx): só as variáveis definidas
+# no ambiente são substituídas; as do nginx, como $host, ficam como estão.
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+
+    # A API é servida no mesmo endereço do portal: sem CORS e sem expor outra origem ao navegador
+    location /api/ {
+        proxy_pass ${API_UPSTREAM};
+        # Host do destino: plataformas com roteamento por nome (Container Apps) precisam dele
+        proxy_set_header Host $proxy_host;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    # Endereços do ambiente para o código do navegador
+    location = /config.js {
+        default_type application/javascript;
+        add_header Cache-Control "no-cache";
+        return 200 'window.transitflowConfig = {authority: "${AUTH_AUTHORITY}", clientId: "${AUTH_CLIENT_ID}", paymentCheckoutUrl: "${PAYMENT_CHECKOUT_URL}"};\n';
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok";
+    }
+
+    # Rotas do React Router
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff;
+        add_header Referrer-Policy same-origin;
+    }
+}

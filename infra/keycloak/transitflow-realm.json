@@ -33,14 +33,14 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://localhost:5173/*"
+        "${TRANSITFLOW_PORTAL_URL:http://localhost:5173}/*"
       ],
       "webOrigins": [
-        "http://localhost:5173"
+        "${TRANSITFLOW_PORTAL_URL:http://localhost:5173}"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*"
+        "post.logout.redirect.uris": "${TRANSITFLOW_PORTAL_URL:http://localhost:5173}/*"
       },
       "protocolMappers": [
         {
@@ -78,7 +78,7 @@
       "clientId": "payment-simulator",
       "name": "Simulador de pagamentos",
       "publicClient": false,
-      "secret": "payment-simulator-dev-secret",
+      "secret": "${PAYMENT_SIMULATOR_SECRET:payment-simulator-dev-secret}",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -110,7 +110,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "ana-dev-password",
+          "value": "${TRANSITFLOW_DEMO_PASSWORD:ana-dev-password}",
           "temporary": false
         }
       ]
@@ -128,7 +128,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "bruno-dev-password",
+          "value": "${TRANSITFLOW_DEMO_PASSWORD:bruno-dev-password}",
           "temporary": false
         }
       ]
@@ -146,7 +146,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "carla-dev-password",
+          "value": "${TRANSITFLOW_DEMO_PASSWORD:carla-dev-password}",
           "temporary": false
         }
       ]
@@ -164,7 +164,7 @@
       "credentials": [
         {
           "type": "password",
-          "value": "diego-dev-password",
+          "value": "${TRANSITFLOW_DEMO_PASSWORD:diego-dev-password}",
           "temporary": false
         }
       ]
