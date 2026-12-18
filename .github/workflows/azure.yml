@@ -13,9 +13,9 @@ on:
         options: [plan, apply, destroy]
         default: plan
       version:
-        description: "Versão das imagens (tag do GHCR: 0.9.0, main, sha-<commit>)"
+        description: "Versão das imagens (tag do GHCR: 0.10.0, main, sha-<commit>)"
         type: string
-        default: "0.9.0"
+        default: "0.10.0"
       card_system_failure_rate:
         description: "Fração de falhas simuladas no sistema de cartões (0 a 1)"
         type: string

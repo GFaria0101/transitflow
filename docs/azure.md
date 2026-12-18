@@ -41,7 +41,7 @@ O script registra os provedores de recursos, cria os dois grupos, o storage acco
 ```bash
 export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 terraform init -backend-config=backend.hcl
-terraform apply -var transitflow_version=0.9.0
+terraform apply -var transitflow_version=0.10.0
 ```
 
 O Terraform usa o login do Azure CLI. O PostgreSQL e o ambiente com rede própria são as etapas mais demoradas; depois do `apply`, o Keycloak ainda precisa de alguns minutos na primeira subida.
@@ -115,7 +115,7 @@ O workflow [azure](../.github/workflows/azure.yml) faz os passos 2, 3 e 5 sem cr
 3. Dispare:
 
 ```bash
-gh workflow run azure.yml -f action=apply -f version=0.9.0
+gh workflow run azure.yml -f action=apply -f version=0.10.0
 gh workflow run azure.yml -f action=destroy
 ```
 

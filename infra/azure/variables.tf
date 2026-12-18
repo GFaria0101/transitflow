@@ -5,9 +5,9 @@ variable "resource_group_name" {
 }
 
 variable "transitflow_version" {
-  description = "Tag das imagens publicadas no GHCR (por exemplo 0.9.0, ou sha-<commit>)."
+  description = "Tag das imagens publicadas no GHCR (por exemplo 0.10.0, ou sha-<commit>)."
   type        = string
-  default     = "0.9.0"
+  default     = "0.10.0"
 }
 
 variable "image_prefix" {
