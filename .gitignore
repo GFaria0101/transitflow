@@ -7,3 +7,11 @@ target/
 .DS_Store
 .env
 __pycache__/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+infra/azure/backend.hcl
+*.auto.tfvars

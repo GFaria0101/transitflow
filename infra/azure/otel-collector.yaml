@@ -1,0 +1,71 @@
+# Coletor na Azure: mesmos filtros do ambiente local (infra/observability/otel-collector.yaml), mas
+# traces, logs e métricas vão para o Application Insights. As métricas são buscadas no Actuator pelo
+# próprio coletor, no lugar do Prometheus.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: api
+          scrape_interval: 30s
+          metrics_path: /actuator/prometheus
+          static_configs:
+            - targets: ["api:80"]
+        - job_name: loading-processor
+          scrape_interval: 30s
+          metrics_path: /actuator/prometheus
+          static_configs:
+            - targets: ["loading-processor:80"]
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 384
+  filter/polling:
+    error_mode: ignore
+    traces:
+      span:
+        - IsRootSpan() and span.kind == SPAN_KIND_CLIENT
+  tail_sampling/sem-actuator:
+    decision_wait: 5s
+    policies:
+      - name: tudo-menos-actuator
+        type: string_attribute
+        string_attribute:
+          key: url.path
+          values: ["^/actuator"]
+          enabled_regex_matching: true
+          invert_match: true
+  # Só as métricas da aplicação e as de JVM e HTTP usadas nos painéis; o resto custa ingestão
+  filter/metricas:
+    error_mode: ignore
+    metrics:
+      metric:
+        - not IsMatch(metric.name, "^(transitflow_|http_server_requests_|jvm_memory_used|process_cpu_usage|up$)")
+
+exporters:
+  azuremonitor:
+    connection_string: ${env:APPLICATIONINSIGHTS_CONNECTION_STRING}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/polling, tail_sampling/sem-actuator]
+      exporters: [azuremonitor]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [azuremonitor]
+    metrics:
+      receivers: [prometheus]
+      processors: [memory_limiter, filter/metricas]
+      exporters: [azuremonitor]
