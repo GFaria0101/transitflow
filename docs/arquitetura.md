@@ -115,6 +115,19 @@ O contexto do trace é gravado com o evento em `outbox_event.trace_parent`. O re
 | `transitflow_outbox_publications_total{outcome}` | Publicações confirmadas e falhas do relay |
 | `transitflow_loadings_overdue`, `transitflow_loadings_failed` | Carregamentos atrasados e aguardando o suporte |
 
+## Ambientes
+
+| | Local (Docker Compose) | Azure ([guia](azure.md)) |
+|---|---|---|
+| Aplicações | Contêineres na mesma rede do Compose | Container Apps no mesmo ambiente, uma réplica cada |
+| Entrada pública | Portas em `127.0.0.1` | HTTPS só para portal, Keycloak e simulador |
+| PostgreSQL | Contêiner com volume | Flexible Server gerenciado, sem acesso público, backups de 7 dias |
+| RabbitMQ | Contêiner com volume | Container App com ingress TCP interno, sem volume |
+| Segredos | Valores de desenvolvimento do repositório | Gerados pelo Terraform por ambiente |
+| Observabilidade | Collector → Jaeger, Loki; Prometheus; Grafana | Collector → Application Insights (traces, logs e métricas) |
+
+As imagens são as mesmas nos dois: o que muda vem de variáveis de ambiente, inclusive os endereços que o portal entrega ao navegador (`/config.js`).
+
 ## Modelo de dados
 
 ```mermaid

@@ -43,6 +43,7 @@ flowchart LR
 | Cada ator só faz o seu papel | Perfis `passenger`, `support`, `admin`, `payment-provider`; ator da auditoria vem do token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
 | Repetir a compra depois de falha de rede não cobra duas vezes | O portal cria a `Idempotency-Key` na primeira tentativa e a reaproveita | `BuyPage.test.tsx` |
 | Fluxo completo pelo navegador | Login no Keycloak, compra, pagamento na página do provedor e acompanhamento ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)) | Playwright no CI |
+| O ambiente na nuvem é reproduzível e descartável | Terraform cria rede, banco privado e Container Apps com as imagens publicadas; segredos gerados por ambiente; validação a cada commit e compra de ponta a ponta depois do `apply` ([ADR 0012](docs/adr/0012-azure-container-apps-com-terraform.md)) | Job `terraform` e workflow `azure` |
 | Uma compra é localizável em todos os componentes | Trace atravessa API, outbox, RabbitMQ e processador; spans e logs carregam o id da compra ([ADR 0011](docs/adr/0011-observabilidade.md)) | `trace_purchase.py` no CI |
 | O que é publicado é o que foi testado | Imagens construídas uma vez por commit, testadas de ponta a ponta já publicadas e promovidas pelo digest; a release sobe numa máquina limpa sem o código ([ADR 0010](docs/adr/0010-entrega-com-imagens-promovidas.md)) | Workflows `ci` e `release` |
 | Dinheiro sem ponto flutuante | `NUMERIC(10,2)`, `BigDecimal`, JSON como string decimal | `PurchaseIdempotencyIT` |
@@ -64,6 +65,8 @@ Ou a partir do código:
 ```bash
 docker compose up -d --build --wait
 ```
+
+Na Azure, com Terraform: [docs/azure.md](docs/azure.md) mostra como criar o ambiente na sua assinatura, fazer uma compra e remover tudo.
 
 Abra http://localhost:5173, clique em **Entrar** e use um dos usuários de desenvolvimento ([infra/keycloak](infra/keycloak/README.md)): `ana` ou `bruno` (passageiros) e `carla` (suporte). Emita um cartão, compre um título, confirme ou recuse na página do provedor simulado e acompanhe o carregamento.
 
@@ -175,8 +178,8 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 
 | Em uso | Próximas fases |
 |---|---|
-| Java 25, Spring Boot 4, `JdbcClient` | Terraform + Azure |
-| PostgreSQL 17, Flyway | Kubernetes + Helm |
+| Java 25, Spring Boot 4, `JdbcClient` | Kubernetes + Helm (opcional) |
+| PostgreSQL 17, Flyway | |
 | RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | |
 | Testcontainers, JUnit 5, Awaitility | |
 | Keycloak 26, Spring Security (resource server JWT) | |
@@ -186,6 +189,7 @@ Os testes do processador aplicam as migrações da API a partir do repositório;
 | Docker Compose, GitHub Actions, GitHub Container Registry | |
 | Trivy, SBOM e proveniência das imagens, Dependabot | |
 | OpenTelemetry (agente Java e Collector), Prometheus, Grafana, Loki, Jaeger | |
+| Terraform, Azure Container Apps, PostgreSQL Flexible Server, Application Insights | |
 
 Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap](docs/roadmap.md).
 
@@ -195,6 +199,7 @@ Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap
 - [Regras de negócio](docs/regras-de-negocio.md): estados, idempotência, eventos repetidos e fora de ordem
 - [Arquitetura](docs/arquitetura.md): componentes, fluxo da compra, mensageria e modelo de dados
 - [API](docs/api.md)
+- [Ambiente na Azure](docs/azure.md): criar, usar, investigar e remover
 - [Decisões de arquitetura](docs/adr/)
 - [Experimentos de falha](docs/experimentos/): hipótese, procedimento, resultado e evidência
 - [Roadmap](docs/roadmap.md)
@@ -207,7 +212,8 @@ apps/loading-processor/  consumidor do RabbitMQ e processamento de carregamentos
 apps/portal/             portal web (React + TypeScript), servido por nginx
 apps/payment-simulator/  página de pagamento do provedor simulado (Python)
 docs/                    produto, regras, arquitetura, ADRs, experimentos
-infra/keycloak/          realm de desenvolvimento (perfis, clientes e usuários fictícios)
+infra/azure/             Terraform do ambiente na Azure e script de preparação da assinatura
+infra/keycloak/          realm (perfis, clientes e usuários fictícios)
 infra/observability/     coletor, Prometheus (coleta e alertas), Grafana (fontes e dashboards)
 scripts/                 demonstração, simulação do provedor e investigação de uma compra
 docker-compose.yml
@@ -215,7 +221,7 @@ docker-compose.yml
 
 ## Limitações conhecidas
 
-- Ainda não há implantação em nuvem: a versão publicada roda com Docker Compose (fase 10).
+- Na Azure, o RabbitMQ não tem disco persistente e os alertas e dashboards do Grafana não foram portados para o Azure Monitor ([ADR 0012](docs/adr/0012-azure-container-apps-com-terraform.md)).
 - O cliente `transitflow-cli` usa *password grant* só para os scripts locais; usuários, senhas e segredos do realm são de desenvolvimento.
 - Um token continua válido até expirar (5 minutos) mesmo se o usuário for desativado.
 - O portal guarda o token no `sessionStorage` da aba; um BFF com cookie de sessão seria mais seguro para um produto real ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)).
