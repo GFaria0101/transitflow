@@ -85,8 +85,10 @@ def main():
     print(f"Carga: {args.taxa} compras/s por {args.duracao}, falha: {args.falha}")
     eventos = []
     inicio = time.monotonic()
+    # No Linux, o k6 roda com o usuário do host para poder gravar o resumo em .resultados
+    usuario = ["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else []
     k6 = subprocess.Popen([
-        "docker", "run", "--rm", "--network", "host",
+        "docker", "run", "--rm", "--network", "host", *usuario,
         "-v", f"{RAIZ / 'scripts' / 'confiabilidade'}:/scripts:ro", "-v", f"{RESULTADOS}:/out",
         "-e", f"RATE={args.taxa}", "-e", f"DURATION={args.duracao}", "-e", "OUT=/out/k6-resumo.json",
         K6_IMAGE, "run", "--quiet", "/scripts/compra.js",
@@ -159,6 +161,8 @@ def main():
     recusadas = int(metricas.get("http_req_failed", {}).get("values", {}).get("passes", 0))
     confirmadas_k6 = contador("pagamentos_confirmados")
     erros = []
+    if not metricas:
+        erros.append("o k6 não gravou o resumo; a contagem do k6 não pode ser conferida")
     if k6_status not in (0, 99):
         erros.append(f"k6 terminou com código {k6_status}")
     if escoamento is None:
