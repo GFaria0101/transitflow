@@ -225,8 +225,10 @@ jobs:
             --require transitflow-api,transitflow-loading-processor --wait 60
       - name: Compra com falhas temporárias no sistema de cartões
         run: |
-          CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --no-build --wait loading-processor
-          python3 scripts/demo.py --product SINGLE_TRIP --timeout 120
+          # Falha determinística: as 2 primeiras tentativas sempre falham e a 3ª carrega. Uma taxa
+          # sorteada (0.6) esgotava as 5 tentativas em ~8% das execuções.
+          CARD_SYSTEM_FAILURES_PER_LOADING=2 docker compose up -d --no-build --wait loading-processor
+          python3 scripts/demo.py --product SINGLE_TRIP --timeout 120 --expect-attempts 3
       - name: Relatório do Playwright
         if: failure()
         uses: actions/upload-artifact@v7

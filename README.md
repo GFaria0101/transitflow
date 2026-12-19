@@ -104,10 +104,10 @@ bruno consulta o cartão de ana: HTTP 404
 sem token: HTTP 401
 ```
 
-Para ver as novas tentativas, suba o processador com falhas simuladas no sistema de cartões:
+Para ver as novas tentativas, suba o processador com falhas simuladas no sistema de cartões. Aqui as 2 primeiras tentativas de cada carregamento falham; `CARD_SYSTEM_FAILURE_RATE=0.6` sorteia as falhas, e aí um carregamento pode esgotar as 5 tentativas:
 
 ```bash
-CARD_SYSTEM_FAILURE_RATE=0.6 docker compose up -d --wait loading-processor
+CARD_SYSTEM_FAILURES_PER_LOADING=2 docker compose up -d --wait loading-processor
 python scripts/demo.py --product SINGLE_TRIP
 ```
 

@@ -85,6 +85,7 @@ def main():
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--no-wait", action="store_true", help="só envia compra e pagamento, sem acompanhar")
     parser.add_argument("--expect", help="estado final esperado (padrão: COMPLETED, ou PAYMENT_DECLINED se recusado)")
+    parser.add_argument("--expect-attempts", type=int, help="número de tentativas de carregamento esperado")
     args = parser.parse_args()
     expected = args.expect or ("COMPLETED" if args.result == "CONFIRMED" else "PAYMENT_DECLINED")
     base = args.base_url.rstrip("/")
@@ -159,6 +160,9 @@ def main():
     errors = []
     if current["status"] != expected:
         errors.append(f"estado final {current['status']}, esperado {expected}")
+    attempts = (current.get("loading") or {}).get("attempts")
+    if args.expect_attempts is not None and attempts != args.expect_attempts:
+        errors.append(f"{attempts} tentativas de carregamento, esperado {args.expect_attempts}")
     if intruder_status != 404:
         errors.append(f"cartão alheio devolveu {intruder_status}, esperado 404")
     if anonymous_status != 401:

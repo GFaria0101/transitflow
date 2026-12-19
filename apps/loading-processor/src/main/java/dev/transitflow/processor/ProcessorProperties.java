@@ -11,6 +11,6 @@ public record ProcessorProperties(Loading loading, CardSystem cardSystem) {
                           Duration retryPollInterval, int retryBatchSize) {
     }
 
-    public record CardSystem(double failureRate) {
+    public record CardSystem(double failureRate, int failuresPerLoading) {
     }
 }

@@ -65,6 +65,8 @@ transitflow:
   card-system:
     # Probabilidade de falha temporária simulada no sistema de cartões (0.0 a 1.0)
     failure-rate: 0.0
+    # Quantas das primeiras tentativas de cada carregamento falham, sempre (falha determinística)
+    failures-per-loading: 0
   workers:
     enabled: true
 

@@ -73,7 +73,8 @@ def main():
     parser.add_argument("--timeout", type=float, default=300, help="espera máxima para as compras terminarem")
     args = parser.parse_args()
 
-    if os.environ.get("TRANSITFLOW_CARDSYSTEM_FAILURERATE") not in (None, "", "0", "0.0"):
+    if (os.environ.get("CARD_SYSTEM_FAILURE_RATE") not in (None, "", "0", "0.0")
+            or os.environ.get("CARD_SYSTEM_FAILURES_PER_LOADING") not in (None, "", "0")):
         print("aviso: falhas simuladas no sistema de cartões alteram o tempo de conclusão")
 
     inicio_sql = valor("select now()")

@@ -97,6 +97,7 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/transitflow
       RABBITMQ_HOST: rabbitmq
       TRANSITFLOW_CARDSYSTEM_FAILURERATE: ${CARD_SYSTEM_FAILURE_RATE:-0.0}
+      TRANSITFLOW_CARDSYSTEM_FAILURESPERLOADING: ${CARD_SYSTEM_FAILURES_PER_LOADING:-0}
       # Traces e logs para o collector (ver infra/observability)
       OTEL_TRACES_EXPORTER: otlp
       OTEL_LOGS_EXPORTER: otlp
