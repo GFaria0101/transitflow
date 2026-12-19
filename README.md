@@ -1,88 +1,90 @@
 # TransitFlow
 
-**Plataforma fictícia de bilhética digital: compras e carregamentos assíncronos, com idempotência, outbox transacional, RabbitMQ, Keycloak, recuperação de falhas e observabilidade de ponta a ponta.**
+**English** · [Português (Brasil)](README.pt-BR.md)
+
+**A fictional digital ticketing platform: asynchronous purchases and card loadings, with idempotency, a transactional outbox, RabbitMQ, Keycloak, failure recovery and end-to-end observability.**
 
 [![ci](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml/badge.svg)](https://github.com/GFaria0101/transitflow/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/GFaria0101/transitflow)](https://github.com/GFaria0101/transitflow/releases)
 
-Uma empresa de transportes (fictícia) vende passes mensais e viagens avulsas que são carregados em cartões virtuais. **Pagamento confirmado e carregamento concluído são estados separados**: o pagamento pode ser confirmado duas vezes, chegar fora de ordem ou ser seguido por uma falha no sistema de cartões; o broker ou o processador podem cair. O projeto mostra como tratar esses casos sem cobrar ou carregar em dobro, e como o suporte investiga e recupera o que falhou.
+A (fictional) transit operator sells monthly passes and single trips that are loaded onto virtual cards. **A confirmed payment and a completed loading are separate states**: a payment can be confirmed twice, arrive out of order or be followed by a failure in the card system, and the broker or the processor can go down. The project shows how to handle these cases without charging or loading twice, and how support investigates and recovers what failed.
 
-Todos os dados, empresas, preços e regras são fictícios.
+All data, companies, prices and rules are fictional. The application, its messages and the detailed documentation under [docs/](docs/) are in Portuguese.
 
 ```mermaid
 flowchart LR
-  P[Passageiro] --> PORTAL[Portal React]
-  SUP[Suporte] -->|reprocessa com auditoria| PORTAL
-  PORTAL -.->|login PKCE| KC[Keycloak]
+  P[Passenger] --> PORTAL[React portal]
+  SUP[Support] -->|audited reprocessing| PORTAL
+  PORTAL -.->|PKCE login| KC[Keycloak]
   PORTAL -->|Bearer + Idempotency-Key| API[API]
-  PORTAL -->|paga| SIM[Simulador de pagamentos]
+  PORTAL -->|pays| SIM[Payment simulator]
   SIM -->|callback| API
   API --> DB[(PostgreSQL)]
   API -->|outbox + publisher confirms| MQ{{RabbitMQ}}
   MQ -->|loading.requested| PROC[loading-processor]
-  MQ -.->|falhas técnicas| DLQ[(DLQ)]
-  PROC -->|novas tentativas| PROC
+  MQ -.->|technical failures| DLQ[(DLQ)]
+  PROC -->|retries| PROC
   PROC --> DB
 ```
 
-## O que já funciona
+## What works today
 
-| Garantia | Como | Evidência |
+| Guarantee | How | Evidence |
 |---|---|---|
-| Compra repetida não duplica | `Idempotency-Key` única + `INSERT ... ON CONFLICT DO NOTHING`; 20 requisições simultâneas geram uma compra | `PurchaseIdempotencyIT` |
-| Confirmação duplicada tem um único efeito | `processed_event` por `eventId` + transição condicionada a `PENDING` | `PaymentCallbackIT` |
-| Recusa fora de ordem não desfaz a confirmação | O primeiro resultado final vence | `PaymentCallbackIT` |
-| Confirmação e evento nunca se separam | Transactional outbox na mesma transação ([ADR 0004](docs/adr/0004-transactional-outbox.md)) | `OutboxPublishIT` |
-| Broker fora do ar não perde eventos | Evento só sai da outbox após o ack do RabbitMQ; espera crescente entre tentativas | [Experimento 001](docs/experimentos/001-broker-indisponivel.md) |
-| Processador fora do ar não afeta vendas | Fila durável; carregamento retomado quando ele volta | [Experimento 002](docs/experimentos/002-processador-indisponivel.md) |
-| Reentrega não carrega duas vezes | Consumidor idempotente + `loaded_product.purchase_id` único | `LoadingConsumerIT` |
-| Falhas temporárias são retentadas | Backoff exponencial com limite, `FOR UPDATE SKIP LOCKED` | `LoadingConsumerIT` |
-| Falhas esgotadas vão para o suporte | Estado `FAILED`, reprocessamento com motivo e auditoria | `LoadingConsumerIT`, `SupportReprocessIT` |
-| Mensagem inválida não trava a fila | 3 tentativas e fila de falhas ([ADR 0007](docs/adr/0007-falha-de-negocio-x-falha-tecnica.md)) | `LoadingConsumerIT`, [experimento 003](docs/experimentos/003-mensagem-invalida-dlq.md) |
-| Compras simultâneas sem perda nem duplicidade | Relay da outbox com confirmações em lote; processador com 2 consumidores. 50 compras/s dentro dos limites nesta máquina, título em ~0,4 s | [Experimento 004](docs/experimentos/004-carga.md) (k6) |
-| Quedas durante a carga não perdem compras | Processador, broker e API derrubados com 50 compras/s; nenhum título duplicado | [Experimento 005](docs/experimentos/005-falhas-sob-carga.md) |
-| Uma release pode ser revertida sem restaurar o banco | Migrações só acrescentam; a versão anterior publica eventos gravados pela nova | [Experimento 006](docs/experimentos/006-rollback-de-versao.md) |
-| O banco pode ser recuperado de backup | `pg_dump`/`pg_restore` conferidos tabela a tabela; RTO e RPO medidos | [Experimento 007](docs/experimentos/007-backup-e-restauracao.md) |
-| Passageiro só vê o que é dele | JWT do Keycloak validado (emissor, audiência, expiração), perfil por rota e dono do recurso; recurso alheio responde `404` ([ADR 0008](docs/adr/0008-keycloak-e-autorizacao.md)) | `AuthorizationIT`, teste ponta a ponta |
-| Cada ator só faz o seu papel | Perfis `passenger`, `support`, `admin`, `payment-provider`; ator da auditoria vem do token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
-| Repetir a compra depois de falha de rede não cobra duas vezes | O portal cria a `Idempotency-Key` na primeira tentativa e a reaproveita | `BuyPage.test.tsx` |
-| Fluxo completo pelo navegador | Login no Keycloak, compra, pagamento na página do provedor e acompanhamento ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)) | Playwright no CI |
-| O ambiente na nuvem é reproduzível e descartável | Terraform cria rede, banco privado e Container Apps com as imagens publicadas; segredos gerados por ambiente; validação a cada commit e compra de ponta a ponta depois do `apply` ([ADR 0012](docs/adr/0012-azure-container-apps-com-terraform.md)) | `terraform test` (provedor simulado) no CI; ainda não aplicado numa assinatura |
-| Uma compra é localizável em todos os componentes | Trace atravessa API, outbox, RabbitMQ e processador; spans e logs carregam o id da compra ([ADR 0011](docs/adr/0011-observabilidade.md)) | `trace_purchase.py` no CI |
-| O que é publicado é o que foi testado | Imagens construídas uma vez por commit, testadas de ponta a ponta já publicadas e promovidas pelo digest; a release sobe numa máquina limpa sem o código ([ADR 0010](docs/adr/0010-entrega-com-imagens-promovidas.md)) | Workflows `ci` e `release` |
-| Dinheiro sem ponto flutuante | `NUMERIC(10,2)`, `BigDecimal`, JSON como string decimal | `PurchaseIdempotencyIT` |
+| A repeated purchase is not duplicated | Unique `Idempotency-Key` + `INSERT ... ON CONFLICT DO NOTHING`; 20 concurrent requests create one purchase | `PurchaseIdempotencyIT` |
+| A duplicate confirmation has a single effect | `processed_event` by `eventId` + transition conditioned on `PENDING` | `PaymentCallbackIT` |
+| An out-of-order decline does not undo a confirmation | The first final result wins | `PaymentCallbackIT` |
+| Confirmation and event never diverge | Transactional outbox in the same transaction ([ADR 0004](docs/adr/0004-transactional-outbox.md)) | `OutboxPublishIT` |
+| A broker outage does not lose events | An event leaves the outbox only after the RabbitMQ ack; increasing wait between attempts | [Experiment 001](docs/experimentos/001-broker-indisponivel.md) |
+| A processor outage does not affect sales | Durable queue; loading resumes when it comes back | [Experiment 002](docs/experimentos/002-processador-indisponivel.md) |
+| Redelivery does not load twice | Idempotent consumer + unique `loaded_product.purchase_id` | `LoadingConsumerIT` |
+| Temporary failures are retried | Capped exponential backoff, `FOR UPDATE SKIP LOCKED` | `LoadingConsumerIT` |
+| Exhausted failures go to support | `FAILED` state, reprocessing with a reason and an audit trail | `LoadingConsumerIT`, `SupportReprocessIT` |
+| An invalid message does not block the queue | 3 attempts and a dead-letter queue ([ADR 0007](docs/adr/0007-falha-de-negocio-x-falha-tecnica.md)) | `LoadingConsumerIT`, [experiment 003](docs/experimentos/003-mensagem-invalida-dlq.md) |
+| Concurrent purchases without loss or duplicates | Outbox relay with batched confirms; processor with 2 consumers. 50 purchases/s within limits on this machine, product loaded in ~0.4 s | [Experiment 004](docs/experimentos/004-carga.md) (k6) |
+| Outages under load do not lose purchases | Processor, broker and API taken down at 50 purchases/s; no product loaded twice | [Experiment 005](docs/experimentos/005-falhas-sob-carga.md) |
+| A release can be rolled back without restoring the database | Migrations only add; the previous version publishes events written by the new one | [Experiment 006](docs/experimentos/006-rollback-de-versao.md) |
+| The database can be recovered from a backup | `pg_dump`/`pg_restore` checked table by table; RTO and RPO measured | [Experiment 007](docs/experimentos/007-backup-e-restauracao.md) |
+| Passengers only see their own data | Keycloak JWT validated (issuer, audience, expiry), role per route and resource ownership; another user's resource returns `404` ([ADR 0008](docs/adr/0008-keycloak-e-autorizacao.md)) | `AuthorizationIT`, end-to-end test |
+| Each actor only plays its own role | `passenger`, `support`, `admin` and `payment-provider` roles; the audit actor comes from the token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
+| Retrying a purchase after a network failure does not charge twice | The portal creates the `Idempotency-Key` on the first attempt and reuses it | `BuyPage.test.tsx` |
+| Full flow in the browser | Keycloak login, purchase, payment on the provider page and tracking ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)) | Playwright in CI |
+| The cloud environment is reproducible and disposable | Terraform creates the network, a private database and Container Apps with the published images; per-environment generated secrets; validation on every commit and an end-to-end purchase after `apply` ([ADR 0012](docs/adr/0012-azure-container-apps-com-terraform.md)) | `terraform test` (mocked provider) in CI; not yet applied to a subscription |
+| A purchase can be traced across every component | One trace spans the API, outbox, RabbitMQ and processor; spans and logs carry the purchase id ([ADR 0011](docs/adr/0011-observabilidade.md)) | `trace_purchase.py` in CI |
+| What is released is what was tested | Images built once per commit, tested end to end as published and promoted by digest; the release starts on a clean machine without the source code ([ADR 0010](docs/adr/0010-entrega-com-imagens-promovidas.md)) | `ci` and `release` workflows |
+| Money without floating point | `NUMERIC(10,2)`, `BigDecimal`, JSON as a decimal string | `PurchaseIdempotencyIT` |
 
-Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testcontainers. O CI também sobe o ambiente completo com Docker Compose e executa o fluxo de compra de ponta a ponta, pelo navegador (Playwright) e pelo script de demonstração.
+Integration tests run against real PostgreSQL and RabbitMQ with Testcontainers. CI also starts the full environment with Docker Compose and runs the purchase flow end to end, in the browser (Playwright) and with the demo script.
 
-## Executar
+## Run
 
-**Requisitos:** Docker. Python 3 só para o script de demonstração; Java 25 e Node 24 só para rodar os testes fora do Docker.
+**Requirements:** Docker. Python 3 only for the demo script; Java 25 and Node 24 only to run the tests outside Docker.
 
-Com as imagens de uma versão publicada (nada é compilado):
+With the images of a published release (nothing is compiled):
 
 ```bash
 TRANSITFLOW_VERSION=0.11.0 docker compose up -d --no-build --wait
 ```
 
-Ou a partir do código:
+Or from source:
 
 ```bash
 docker compose up -d --build --wait
 ```
 
-Na Azure, com Terraform: [docs/azure.md](docs/azure.md) mostra como criar o ambiente na sua assinatura, fazer uma compra e remover tudo.
+On Azure, with Terraform: [docs/azure.md](docs/azure.md) shows how to create the environment in your subscription, make a purchase and remove everything.
 
-Abra http://localhost:5173, clique em **Entrar** e use um dos usuários de desenvolvimento ([infra/keycloak](infra/keycloak/README.md)): `ana` ou `bruno` (passageiros) e `carla` (suporte). Emita um cartão, compre um título, confirme ou recuse na página do provedor simulado e acompanhe o carregamento.
+Open http://localhost:5173, click **Entrar** and sign in with one of the development users ([infra/keycloak](infra/keycloak/README.md)): `ana` or `bruno` (passengers) and `carla` (support). Issue a card, buy a product, confirm or decline it on the simulated provider page and follow the loading.
 
-![Compra concluída no portal](docs/img/portal-compra.png)
+![Purchase completed in the portal](docs/img/portal-compra.png)
 
-O mesmo fluxo pela linha de comando, com callback repetido:
+The same flow from the command line, with a repeated callback:
 
 ```bash
 python scripts/demo.py --duplicate-callback
 ```
 
-Saída resumida (a passageira `ana` compra; o simulador confirma com o próprio token):
+Abridged output (passenger `ana` buys; the simulator confirms with its own token):
 
 ```text
 == Login de ana e emissão de cartão
@@ -104,7 +106,7 @@ bruno consulta o cartão de ana: HTTP 404
 sem token: HTTP 401
 ```
 
-Para ver as novas tentativas, suba o processador com falhas simuladas no sistema de cartões. Aqui as 2 primeiras tentativas de cada carregamento falham; `CARD_SYSTEM_FAILURE_RATE=0.6` sorteia as falhas, e aí um carregamento pode esgotar as 5 tentativas:
+To see retries, start the processor with simulated card system failures. Here the first 2 attempts of each loading fail; `CARD_SYSTEM_FAILURE_RATE=0.6` makes failures random instead, and then a loading may exhaust its 5 attempts:
 
 ```bash
 CARD_SYSTEM_FAILURES_PER_LOADING=2 docker compose up -d --wait loading-processor
@@ -117,21 +119,21 @@ compra=PAID carregamento=RETRY_SCHEDULED tentativas=2 erro=Sistema de cartões i
 compra=COMPLETED carregamento=COMPLETED tentativas=3
 ```
 
-| Serviço | Endereço |
+| Service | Address |
 |---|---|
 | Portal | http://localhost:5173 |
 | API | http://localhost:8080 |
 | loading-processor (health) | http://localhost:8081/actuator/health |
-| Painel do RabbitMQ | http://localhost:15672 (`transitflow` / `transitflow`) |
-| Keycloak | http://localhost:8180 (usuários de desenvolvimento em [infra/keycloak](infra/keycloak/README.md)) |
-| Simulador de pagamentos | http://localhost:8090 |
-| Grafana (dashboards *Operação* e *Investigar uma compra*) | http://localhost:3000 |
+| RabbitMQ management | http://localhost:15672 (`transitflow` / `transitflow`) |
+| Keycloak | http://localhost:8180 (development users in [infra/keycloak](infra/keycloak/README.md)) |
+| Payment simulator | http://localhost:8090 |
+| Grafana (*Operação* and *Investigar uma compra* dashboards) | http://localhost:3000 |
 | Jaeger (traces) | http://localhost:16686 |
-| Prometheus (métricas e alertas) | http://localhost:9090 |
+| Prometheus (metrics and alerts) | http://localhost:9090 |
 
-### Investigar uma compra
+### Investigate a purchase
 
-O script de demonstração imprime o id da compra no fim (`compra: <id>`). Com ele:
+The demo script prints the purchase id at the end (`compra: <id>`). With it:
 
 ```bash
 python scripts/trace_purchase.py <id>
@@ -153,97 +155,98 @@ Compra 76b824d5-...: 7 trace(s), 50 span(s), 7 log(s)
 16:30:18.194  transitflow-loading-processor  trace 7  log  ERROR Carregamento falhou ... tentativas=5 erro=RETRIES_EXHAUSTED: Sistema de cartões indisponível (falha simulada)
 ```
 
-A compra, a confirmação, a publicação da outbox e a primeira tentativa no processador ficam no mesmo trace (3), mesmo com a publicação acontecendo em outra thread. Cada nova tentativa agendada é um trace próprio, encontrado pelo mesmo id.
+The purchase, the confirmation, the outbox publication and the first processor attempt share the same trace (3), even though publication happens on another thread. Each scheduled retry is a trace of its own, found by the same id.
 
-O mesmo pelo Grafana, no dashboard *Investigar uma compra*: logs da API e do processador e os traces de cada um, com link para o Jaeger.
+The same in Grafana, on the *Investigar uma compra* dashboard: API and processor logs and the traces of each, linked to Jaeger.
 
-![Investigar uma compra no Grafana](docs/img/grafana-compra.png)
+![Investigating a purchase in Grafana](docs/img/grafana-compra.png)
 
-O dashboard *Operação* mostra compras, pagamentos, tentativas de carregamento, outbox, filas e dependências. As regras de alerta (outbox parada, carregamentos atrasados, DLQ com mensagens, falhas aguardando o suporte, serviço fora do ar) ficam em [infra/observability](infra/observability/rules.yml).
+The *Operação* dashboard shows purchases, payments, loading attempts, the outbox, queues and dependencies. Alert rules (stalled outbox, delayed loadings, messages in the DLQ, failures awaiting support, service down) are in [infra/observability](infra/observability/rules.yml).
 
-![Dashboard de operação](docs/img/grafana-operacao.png)
+![Operations dashboard](docs/img/grafana-operacao.png)
 
-Remover o ambiente, incluindo os volumes:
+Remove the environment, including volumes:
 
 ```bash
 docker compose down -v
 ```
 
-### Experimentos de confiabilidade
+### Reliability experiments
 
-Com o ambiente no ar (Python 3 e Docker; o k6 roda em contêiner):
+With the environment running (Python 3 and Docker; k6 runs in a container):
 
 ```bash
-python scripts/confiabilidade/carga.py --taxa 50 --duracao 1m                  # carga
-python scripts/confiabilidade/carga.py --taxa 50 --duracao 1m --falha broker   # queda durante a carga (processador, broker ou api)
-python scripts/confiabilidade/backup_restore.py                                # apaga o volume do banco e restaura
-python scripts/confiabilidade/rollback.py --anterior 0.8.0 --nova main         # recria o ambiente do zero
+python scripts/confiabilidade/carga.py --taxa 50 --duracao 1m                  # load
+python scripts/confiabilidade/carga.py --taxa 50 --duracao 1m --falha broker   # outage under load (processador, broker or api)
+python scripts/confiabilidade/backup_restore.py                                # deletes the database volume and restores it
+python scripts/confiabilidade/rollback.py --anterior 0.8.0 --nova main         # recreates the environment from scratch
 ```
 
-Cada script confere no banco que nenhuma compra se perdeu ou duplicou e grava o resultado em `.resultados/`. Os resultados e a análise estão em [docs/experimentos](docs/experimentos/).
+Each script checks in the database that no purchase was lost or duplicated and writes its result to `.resultados/`. Results and analysis are in [docs/experimentos](docs/experimentos/). The `confiabilidade` workflow runs them weekly on GitHub Actions and publishes the results in the run summary.
 
-### Testes
+### Tests
 
 ```bash
 cd apps/api && ./mvnw verify
 cd apps/loading-processor && ./mvnw verify
 ```
 
-Os testes do processador aplicam as migrações da API a partir do repositório; rode-os a partir de `apps/loading-processor`.
+The processor tests apply the API migrations from the repository; run them from `apps/loading-processor`.
 
 ## Stack
 
-| Em uso | Próximas fases |
+| In use | Next phases |
 |---|---|
-| Java 25, Spring Boot 4, `JdbcClient` | Kubernetes + Helm (opcional) |
+| Java 25, Spring Boot 4, `JdbcClient` | Kubernetes + Helm (optional) |
 | PostgreSQL 17, Flyway | |
-| RabbitMQ 4 (filas quorum, DLQ, publisher confirms) | |
+| RabbitMQ 4 (quorum queues, DLQ, publisher confirms) | |
 | Testcontainers, JUnit 5, Awaitility | |
-| Keycloak 26, Spring Security (resource server JWT) | |
+| Keycloak 26, Spring Security (JWT resource server) | |
 | React 19 + TypeScript, Vite, oidc-client-ts, nginx | |
 | Vitest, Testing Library, Playwright | |
-| Python (simulador de pagamentos, script de demonstração) | |
+| Python (payment simulator, demo script) | |
+| k6 (load tests) | |
 | Docker Compose, GitHub Actions, GitHub Container Registry | |
-| Trivy, SBOM e proveniência das imagens, Dependabot | |
-| OpenTelemetry (agente Java e Collector), Prometheus, Grafana, Loki, Jaeger | |
+| Trivy, image SBOM and provenance, Dependabot | |
+| OpenTelemetry (Java agent and Collector), Prometheus, Grafana, Loki, Jaeger | |
 | Terraform, Azure Container Apps, PostgreSQL Flexible Server, Application Insights | |
 
-Cada tecnologia nova entra com um problema que ela resolve. Detalhes em [roadmap](docs/roadmap.md).
+Each new technology comes in with a problem it solves. Details in the [roadmap](docs/roadmap.md).
 
-## Documentação
+## Documentation (Portuguese)
 
-- [Produto](docs/produto.md): problema, usuários, limites e cenários
-- [Regras de negócio](docs/regras-de-negocio.md): estados, idempotência, eventos repetidos e fora de ordem
-- [Arquitetura](docs/arquitetura.md): componentes, fluxo da compra, mensageria e modelo de dados
+- [Product](docs/produto.md): problem, users, boundaries and scenarios
+- [Business rules](docs/regras-de-negocio.md): states, idempotency, repeated and out-of-order events
+- [Architecture](docs/arquitetura.md): components, purchase flow, messaging and data model
 - [API](docs/api.md)
-- [Ambiente na Azure](docs/azure.md): criar, usar, investigar e remover
-- [Decisões de arquitetura](docs/adr/)
-- [Experimentos de falha](docs/experimentos/): hipótese, procedimento, resultado e evidência
+- [Azure environment](docs/azure.md): create, use, investigate and remove
+- [Architecture decisions](docs/adr/)
+- [Failure experiments](docs/experimentos/): hypothesis, procedure, result and evidence
 - [Roadmap](docs/roadmap.md)
 
-## Estrutura
+## Layout
 
 ```text
-apps/api/                API principal (monólito modular, dona do esquema)
-apps/loading-processor/  consumidor do RabbitMQ e processamento de carregamentos
-apps/portal/             portal web (React + TypeScript), servido por nginx
-apps/payment-simulator/  página de pagamento do provedor simulado (Python)
-docs/                    produto, regras, arquitetura, ADRs, experimentos
-infra/azure/             Terraform do ambiente na Azure e script de preparação da assinatura
-infra/keycloak/          realm (perfis, clientes e usuários fictícios)
-infra/observability/     coletor, Prometheus (coleta e alertas), Grafana (fontes e dashboards)
-scripts/                 demonstração, simulação do provedor, investigação de uma compra e experimentos de confiabilidade
+apps/api/                main API (modular monolith, owns the schema)
+apps/loading-processor/  RabbitMQ consumer that processes loadings
+apps/portal/             web portal (React + TypeScript), served by nginx
+apps/payment-simulator/  simulated payment provider page (Python)
+docs/                    product, rules, architecture, ADRs, experiments
+infra/azure/             Terraform for the Azure environment and subscription setup script
+infra/keycloak/          realm (roles, clients and fictional users)
+infra/observability/     collector, Prometheus (scraping and alerts), Grafana (data sources and dashboards)
+scripts/                 demo, provider simulation, purchase investigation and reliability experiments
 docker-compose.yml
 ```
 
-## Limitações conhecidas
+## Known limitations
 
-- Na Azure, o RabbitMQ não tem disco persistente e os alertas e dashboards do Grafana não foram portados para o Azure Monitor ([ADR 0012](docs/adr/0012-azure-container-apps-com-terraform.md)).
-- O cliente `transitflow-cli` usa *password grant* só para os scripts locais; usuários, senhas e segredos do realm são de desenvolvimento.
-- Um token continua válido até expirar (5 minutos) mesmo se o usuário for desativado.
-- O portal guarda o token no `sessionStorage` da aba; um BFF com cookie de sessão seria mais seguro para um produto real ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)).
-- API e processador compartilham o banco ([ADR 0006](docs/adr/0006-rabbitmq-e-processador-separado.md)); mudanças de esquema precisam ser compatíveis com a versão anterior do processador.
-- Ainda não há ferramenta para reenviar mensagens da DLQ; hoje isso é feito pelo painel do RabbitMQ.
-- As tabelas `outbox_event` e `processed_event` ainda não têm rotina de limpeza.
-- Traces, logs e métricas ficam no ambiente local e somem ao recriá-lo; os alertas não notificam ninguém (não há Alertmanager).
-- Não há traces do navegador nem do simulador de pagamento: o trace começa na API.
+- On Azure, RabbitMQ has no persistent disk, and the Grafana alerts and dashboards have not been ported to Azure Monitor ([ADR 0012](docs/adr/0012-azure-container-apps-com-terraform.md)).
+- The `transitflow-cli` client uses the *password grant* only for the local scripts; the realm's users, passwords and secrets are for development.
+- A token remains valid until it expires (5 minutes), even if the user is deactivated.
+- The portal keeps the token in the tab's `sessionStorage`; a BFF with a session cookie would be safer for a real product ([ADR 0009](docs/adr/0009-portal-spa-com-pkce.md)).
+- The API and the processor share the database ([ADR 0006](docs/adr/0006-rabbitmq-e-processador-separado.md)); schema changes must stay compatible with the previous processor version.
+- There is no tool yet to replay messages from the DLQ; today this is done from the RabbitMQ management UI.
+- The `outbox_event` and `processed_event` tables do not have a cleanup routine yet.
+- Traces, logs and metrics stay in the local environment and are lost when it is recreated; alerts notify no one (there is no Alertmanager).
+- There are no traces from the browser or the payment simulator: the trace starts at the API.
