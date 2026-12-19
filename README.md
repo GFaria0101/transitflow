@@ -61,7 +61,7 @@ Os testes de integração rodam contra PostgreSQL e RabbitMQ reais com Testconta
 Com as imagens de uma versão publicada (nada é compilado):
 
 ```bash
-TRANSITFLOW_VERSION=0.10.0 docker compose up -d --no-build --wait
+TRANSITFLOW_VERSION=0.11.0 docker compose up -d --no-build --wait
 ```
 
 Ou a partir do código:

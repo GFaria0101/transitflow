@@ -6,7 +6,7 @@ funciona sobre o esquema novo, publica o evento gravado pela nova e lê as compr
 
 ATENÇÃO: recria o ambiente local do docker compose, apagando os volumes.
 
-    python scripts/confiabilidade/rollback.py --anterior 0.8.0 --nova 0.10.0
+    python scripts/confiabilidade/rollback.py --anterior 0.8.0 --nova 0.11.0
 """
 
 import argparse
@@ -58,7 +58,7 @@ def esquema():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--anterior", default="0.8.0", help="versão em produção antes da atualização")
-    parser.add_argument("--nova", default="0.10.0", help="versão que será revertida")
+    parser.add_argument("--nova", default="0.11.0", help="versão que será revertida")
     args = parser.parse_args()
 
     etapas = []
