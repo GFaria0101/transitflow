@@ -1,7 +1,13 @@
 package dev.transitflow.outbox;
 
-/** Publica um evento da outbox. Deve lançar exceção se não tiver certeza de que o broker recebeu. */
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Envia um evento da outbox ao broker sem esperar a confirmação. O resultado completa quando o broker
+ * confirma o recebimento, ou com {@link EventPublishException} se não houver certeza de que recebeu
+ * (recusa, mensagem sem rota, broker indisponível). Quem chama decide quanto esperar.
+ */
 public interface EventPublisher {
 
-    void publish(OutboxEvent event);
+    CompletableFuture<Void> send(OutboxEvent event);
 }

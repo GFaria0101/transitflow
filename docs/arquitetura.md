@@ -94,6 +94,8 @@ O `loading-processor` (`dev.transitflow.processor`) contém o consumidor, a lóg
 
 Garantias: publicação confirmada pelo broker, entrega pelo menos uma vez, deduplicação no consumidor por `processed_event` e unicidade de `loaded_product.purchase_id`. A ordem das mensagens não é necessária para a correção: cada carregamento é independente.
 
+Capacidade medida (máquina de desenvolvimento, [experimento 004](experimentos/004-carga.md)): o relay envia cada lote de 50 eventos de uma vez e espera as confirmações em seguida; o processador consome com 2 consumidores. A 100 compras/s o título sai ~0,4 s (p50) depois do pagamento.
+
 ## Observabilidade
 
 | Sinal | Origem | Destino | Uso |

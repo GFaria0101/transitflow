@@ -1,13 +1,10 @@
 package dev.transitflow.outbox;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.Date;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
+import java.util.concurrent.CompletableFuture;
 
-import dev.transitflow.shared.TransitFlowProperties;
+import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
@@ -16,22 +13,21 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * Publica no RabbitMQ e espera a confirmação do broker (publisher confirms). O evento só é marcado
- * como publicado depois do ack; nack, mensagem sem rota ou timeout contam como falha.
+ * Publica no RabbitMQ com publisher confirms. O resultado só completa com sucesso depois do ack;
+ * nack ou mensagem sem rota contam como falha. Como o envio não espera a confirmação, um lote inteiro
+ * pode estar a caminho do broker ao mesmo tempo.
  */
 @Component
 class RabbitEventPublisher implements EventPublisher {
 
     private final RabbitTemplate rabbit;
-    private final Duration confirmTimeout;
 
-    RabbitEventPublisher(RabbitTemplate rabbit, TransitFlowProperties properties) {
+    RabbitEventPublisher(RabbitTemplate rabbit) {
         this.rabbit = rabbit;
-        this.confirmTimeout = properties.outbox().confirmTimeout();
     }
 
     @Override
-    public void publish(OutboxEvent event) {
+    public CompletableFuture<Void> send(OutboxEvent event) {
         MessageProperties props = new MessageProperties();
         props.setMessageId(event.eventId().toString());
         props.setType(event.eventType());
@@ -45,19 +41,20 @@ class RabbitEventPublisher implements EventPublisher {
         CorrelationData correlation = new CorrelationData(event.eventId().toString());
         try {
             rabbit.send(Messaging.EVENTS_EXCHANGE, event.eventType(), message, correlation);
-            CorrelationData.Confirm confirm = correlation.getFuture()
-                    .get(confirmTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (AmqpException e) {
+            return CompletableFuture.failedFuture(
+                    new EventPublishException("Broker indisponível: " + e.getMessage(), e));
+        }
+        // O Spring AMQP registra a devolução (sem rota) antes de completar a confirmação
+        return correlation.getFuture().thenApply(confirm -> {
             if (correlation.getReturned() != null) {
-                throw new EventPublishException("Evento sem rota no broker: " + correlation.getReturned().getReplyText());
+                throw new EventPublishException(
+                        "Evento sem rota no broker: " + correlation.getReturned().getReplyText());
             }
             if (!confirm.ack()) {
                 throw new EventPublishException("Broker recusou o evento: " + confirm.reason());
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new EventPublishException("Publicação interrompida", e);
-        } catch (ExecutionException | TimeoutException e) {
-            throw new EventPublishException("Sem confirmação do broker em " + confirmTimeout, e);
-        }
+            return null;
+        });
     }
 }

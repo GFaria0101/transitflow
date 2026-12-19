@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import dev.transitflow.support.IntegrationTest;
@@ -64,12 +65,12 @@ class OutboxBrokerOutageIT extends IntegrationTest {
         }
 
         @Override
-        public void publish(OutboxEvent event) {
+        public CompletableFuture<Void> send(OutboxEvent event) {
             if (brokerDown) {
                 attempts.incrementAndGet();
-                throw new EventPublishException("Broker indisponível (teste)");
+                return CompletableFuture.failedFuture(new EventPublishException("Broker indisponível (teste)"));
             }
-            delegate.publish(event);
+            return delegate.send(event);
         }
     }
 

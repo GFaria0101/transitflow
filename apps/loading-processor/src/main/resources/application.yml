@@ -15,6 +15,10 @@ spring:
     listener:
       simple:
         prefetch: 10
+        # Consumidores em paralelo (experimento 004): com um só, a fila acumula acima de ~100 compras/s;
+        # com quatro, o processador disputa o banco com a API e a latência da compra piora. O
+        # processamento é idempotente e trava o carregamento no banco, então a ordem não importa.
+        concurrency: 2
         # Falha técnica (exceção inesperada): 3 tentativas em memória e depois a fila de falhas (DLQ).
         # Falha do sistema de cartões é regra de negócio e não chega aqui (ADR 0007).
         default-requeue-rejected: false
