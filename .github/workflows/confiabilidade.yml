@@ -58,13 +58,19 @@ jobs:
           anterior="$(gh release view --json tagName --jq .tagName | sed 's/^v//')"
           python3 scripts/confiabilidade/rollback.py --anterior "$anterior" --nova main
 
+      - name: Resumo
+        if: always()
+        run: python3 scripts/confiabilidade/resumo.py >> "$GITHUB_STEP_SUMMARY"
+
       - name: Resultados
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: confiabilidade
           path: .resultados/*.json
-          if-no-files-found: ignore
+          # .resultados começa com ponto e seria ignorado
+          include-hidden-files: true
+          if-no-files-found: warn
 
       - name: Logs
         if: failure()
