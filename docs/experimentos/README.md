@@ -30,6 +30,12 @@ O que mudar, e o ticket ou commit correspondente.
 | [001](001-broker-indisponivel.md) | Broker indisponível | Compra aceita, um único título; após as melhorias, 5 avisos no log (antes 40) e conclusão 8 s depois de o broker voltar |
 | [002](002-processador-indisponivel.md) | Processador indisponível | 3 compras retidas na fila, concluídas 5 s após o processador voltar |
 | [003](003-mensagem-invalida-dlq.md) | Mensagem que falha repetidamente | 3 tentativas e encaminhamento para a DLQ, sem efeito no banco |
+| [004](004-carga.md) | Compras simultâneas (50 a 150/s) | Relay da outbox limitava a ~60 eventos/s; corrigido, título em 0,4 s (p50) a 100/s. Sustenta 50/s dentro dos limites nesta máquina; nenhuma compra perdida ou duplicada até 150/s |
+| [005](005-falhas-sob-carga.md) | Queda do processador, do broker e da API com 50 compras/s | Nenhuma compra perdida nem título duplicado; API fora 26 s por causa da inicialização (1274 requisições com erro) |
+| [006](006-rollback-de-versao.md) | Atualização e rollback de versão com eventos em andamento | Rollback 0.8.0 ↔ atual sem perder dados; achou e corrigiu migração de demonstração que bloqueava atualizações no perfil local |
+| [007](007-backup-e-restauracao.md) | Perda do banco e restauração de backup | 9 de 9 tabelas idênticas ao backup, RTO 68 s, compras posteriores ao backup perdidas (RPO) |
+
+Os experimentos 004 a 007 têm scripts em [`scripts/confiabilidade/`](../../scripts/confiabilidade/) e rodam toda semana no workflow [`confiabilidade`](../../.github/workflows/confiabilidade.yml), com os resultados em JSON publicados como artefato.
 
 ## Cobertos por testes automatizados
 
@@ -48,7 +54,5 @@ O que mudar, e o ticket ou commit correspondente.
 | Cenário | O que demonstrar |
 |---|---|
 | Consulta fica lenta | Diagnóstico com `EXPLAIN ANALYZE` e comparação |
-| Release com defeito | Rollback considerando compatibilidade do banco |
-| Banco precisa ser recuperado | Restauração de backup e tempo de recuperação |
-
-| Muitas compras simultâneas | Capacidade e comportamento sob carga |
+| Carga num ambiente com recursos separados | Capacidade sem o gerador de carga e o banco dividindo a máquina (Azure) |
+| Restauração para um ponto no tempo | PITR do PostgreSQL gerenciado e o RPO resultante |

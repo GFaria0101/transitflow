@@ -12,7 +12,7 @@
 | 8. Entrega | Pipeline de testes, imagens e implantação | Alteração validada segue pelo pipeline | Concluída ([ADR 0010](adr/0010-entrega-com-imagens-promovidas.md)); implantação na Azure pelo workflow `azure` |
 | 9. Observabilidade | Métricas, logs, traces e dashboards | Localizar uma compra em todos os componentes | Concluída ([ADR 0011](adr/0011-observabilidade.md)) |
 | 10. Cloud | Terraform + Azure, deploy e remoção | Reproduzir o ambiente pela documentação | Implementada ([guia](azure.md), [ADR 0012](adr/0012-azure-container-apps-com-terraform.md)); validada no CI sem credenciais, ainda não aplicada numa assinatura |
-| 11. Confiabilidade | Carga, falhas, rollback e restauração | Resultados reproduzíveis publicados | Pendente |
+| 11. Confiabilidade | Carga, falhas, rollback e restauração | Resultados reproduzíveis publicados | Concluída ([experimentos 004 a 007](experimentos/), scripts em `scripts/confiabilidade/`, workflow semanal `confiabilidade`) |
 | 12. Portfólio | Demonstração e documentação final | Recrutador entende, técnico consegue avaliar | Pendente |
 
 ## Primeiro marco
@@ -21,7 +21,11 @@ Uma compra fictícia funcionando localmente, com banco, testes e prevenção de 
 
 ## Próximos passos
 
-- Fase 11: testes de carga, injeção de falhas, rollback de versão e restauração do banco, com resultados publicados.
+- Fase 12: demonstração e documentação final.
+- Repetir a carga num ambiente com recursos separados e exercitar a restauração para um ponto no tempo (PITR).
+- Duas réplicas da API, para um reinício não interromper as vendas ([experimento 005](experimentos/005-falhas-sob-carga.md)).
+- Conciliação com o provedor de pagamento para compras pagas e perdidas numa restauração ([experimento 007](experimentos/007-backup-e-restauracao.md)).
+- Métrica e alerta da idade do evento mais antigo da outbox.
 - Aplicar o Terraform numa assinatura e registrar o resultado (tempo de criação, custo medido, compra de ponta a ponta).
 - Na Azure: disco persistente para o RabbitMQ (ou broker gerenciado), segredos no Key Vault e alertas no Azure Monitor.
 - Traces do portal (OpenTelemetry no navegador) para o trace começar no clique do passageiro.

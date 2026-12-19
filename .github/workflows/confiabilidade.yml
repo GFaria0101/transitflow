@@ -1,0 +1,75 @@
+name: confiabilidade
+
+# Experimentos de confiabilidade (docs/experimentos/004 a 007) com as imagens da main: carga, quedas
+# durante a carga, backup e restauração do banco, atualização e rollback para a última release.
+# Toda semana e por disparo manual. Os resultados em JSON ficam como artefato da execução.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      taxa:
+        description: "Compras por segundo"
+        default: "20"
+      duracao:
+        description: "Duração de cada carga (formato do k6)"
+        default: "1m"
+
+permissions:
+  contents: read
+
+jobs:
+  experimentos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAXA: ${{ inputs.taxa || '20' }}
+      DURACAO: ${{ inputs.duracao || '1m' }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Ambiente com as imagens da main
+        run: TRANSITFLOW_VERSION=main docker compose up -d --no-build --wait --quiet-pull
+
+      - name: 004 - Carga
+        run: python3 scripts/confiabilidade/carga.py --taxa "$TAXA" --duracao "$DURACAO"
+
+      - name: 005 - Queda do processador durante a carga
+        run: python3 scripts/confiabilidade/carga.py --taxa "$TAXA" --duracao "$DURACAO" --falha processador --falha-em 20 --falha-por 10
+
+      - name: 005 - Queda do broker durante a carga
+        run: python3 scripts/confiabilidade/carga.py --taxa "$TAXA" --duracao "$DURACAO" --falha broker --falha-em 20 --falha-por 15
+
+      - name: 005 - Queda da API durante a carga
+        run: python3 scripts/confiabilidade/carga.py --taxa "$TAXA" --duracao "$DURACAO" --falha api --falha-em 20 --falha-por 5
+
+      - name: 007 - Backup, perda do banco e restauração
+        run: python3 scripts/confiabilidade/backup_restore.py
+
+      - name: 006 - Atualização e rollback (última release ↔ main)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          anterior="$(gh release view --json tagName --jq .tagName | sed 's/^v//')"
+          python3 scripts/confiabilidade/rollback.py --anterior "$anterior" --nova main
+
+      - name: Resultados
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: confiabilidade
+          path: .resultados/*.json
+          if-no-files-found: ignore
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color api loading-processor rabbitmq | tail -n 300
+
+      - name: Derrubar o ambiente
+        if: always()
+        run: docker compose down -v

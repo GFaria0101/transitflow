@@ -39,6 +39,10 @@ flowchart LR
 | Falhas temporárias são retentadas | Backoff exponencial com limite, `FOR UPDATE SKIP LOCKED` | `LoadingConsumerIT` |
 | Falhas esgotadas vão para o suporte | Estado `FAILED`, reprocessamento com motivo e auditoria | `LoadingConsumerIT`, `SupportReprocessIT` |
 | Mensagem inválida não trava a fila | 3 tentativas e fila de falhas ([ADR 0007](docs/adr/0007-falha-de-negocio-x-falha-tecnica.md)) | `LoadingConsumerIT`, [experimento 003](docs/experimentos/003-mensagem-invalida-dlq.md) |
+| Compras simultâneas sem perda nem duplicidade | Relay da outbox com confirmações em lote; processador com 2 consumidores. 50 compras/s dentro dos limites nesta máquina, título em ~0,4 s | [Experimento 004](docs/experimentos/004-carga.md) (k6) |
+| Quedas durante a carga não perdem compras | Processador, broker e API derrubados com 50 compras/s; nenhum título duplicado | [Experimento 005](docs/experimentos/005-falhas-sob-carga.md) |
+| Uma release pode ser revertida sem restaurar o banco | Migrações só acrescentam; a versão anterior publica eventos gravados pela nova | [Experimento 006](docs/experimentos/006-rollback-de-versao.md) |
+| O banco pode ser recuperado de backup | `pg_dump`/`pg_restore` conferidos tabela a tabela; RTO e RPO medidos | [Experimento 007](docs/experimentos/007-backup-e-restauracao.md) |
 | Passageiro só vê o que é dele | JWT do Keycloak validado (emissor, audiência, expiração), perfil por rota e dono do recurso; recurso alheio responde `404` ([ADR 0008](docs/adr/0008-keycloak-e-autorizacao.md)) | `AuthorizationIT`, teste ponta a ponta |
 | Cada ator só faz o seu papel | Perfis `passenger`, `support`, `admin`, `payment-provider`; ator da auditoria vem do token | `AuthorizationIT`, `SupportReprocessIT`, `ProductAdminIT` |
 | Repetir a compra depois de falha de rede não cobra duas vezes | O portal cria a `Idempotency-Key` na primeira tentativa e a reaproveita | `BuyPage.test.tsx` |
@@ -165,6 +169,19 @@ Remover o ambiente, incluindo os volumes:
 docker compose down -v
 ```
 
+### Experimentos de confiabilidade
+
+Com o ambiente no ar (Python 3 e Docker; o k6 roda em contêiner):
+
+```bash
+python scripts/confiabilidade/carga.py --taxa 50 --duracao 1m                  # carga
+python scripts/confiabilidade/carga.py --taxa 50 --duracao 1m --falha broker   # queda durante a carga (processador, broker ou api)
+python scripts/confiabilidade/backup_restore.py                                # apaga o volume do banco e restaura
+python scripts/confiabilidade/rollback.py --anterior 0.8.0 --nova main         # recria o ambiente do zero
+```
+
+Cada script confere no banco que nenhuma compra se perdeu ou duplicou e grava o resultado em `.resultados/`. Os resultados e a análise estão em [docs/experimentos](docs/experimentos/).
+
 ### Testes
 
 ```bash
@@ -215,7 +232,7 @@ docs/                    produto, regras, arquitetura, ADRs, experimentos
 infra/azure/             Terraform do ambiente na Azure e script de preparação da assinatura
 infra/keycloak/          realm (perfis, clientes e usuários fictícios)
 infra/observability/     coletor, Prometheus (coleta e alertas), Grafana (fontes e dashboards)
-scripts/                 demonstração, simulação do provedor e investigação de uma compra
+scripts/                 demonstração, simulação do provedor, investigação de uma compra e experimentos de confiabilidade
 docker-compose.yml
 ```
 
