@@ -69,7 +69,8 @@ services:
       rabbitmq:
         condition: service_healthy
     environment:
-      SPRING_PROFILES_ACTIVE: local
+      # Vazio = configuração de produção, sem dados de demonstração (usado no experimento 006)
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE-local}
       DB_URL: jdbc:postgresql://postgres:5432/transitflow
       RABBITMQ_HOST: rabbitmq
       AUTH_ISSUER: http://localhost:8180/realms/transitflow

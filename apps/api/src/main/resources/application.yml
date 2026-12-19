@@ -76,6 +76,9 @@ spring:
       on-profile: local
   flyway:
     locations: classpath:db/migration,classpath:db/dev
+    # Bancos locais criados até a 0.10.0 têm a V1000 (dados de demonstração) aplicada, e qualquer
+    # migração nova ficaria "fora de ordem" (experimento 006). Só no perfil local.
+    out-of-order: true
 
 logging:
   pattern:
